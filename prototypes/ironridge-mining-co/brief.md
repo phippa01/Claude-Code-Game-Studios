@@ -1,0 +1,82 @@
+# Game Brief: Ironridge Mining Co.
+
+## In your words
+i want a fun factorio style iron ore mine builing and operating simulator
+1. Stakes: business with money
+2. What you build: you pick
+3–7. rest usual (feel: busy and growing · look: gritty industrial from above · challenge: gentle start, first juggling act around minute 3–5, nothing to lose · goal: a big steelworks order with smaller orders along the way · a slice from start to finish)
+Change: Lets add haul trucks from the mine to the ROM crusher as well.  Lets also add in coal mining which then in combination with the iron ore mine is brought to a steel mill to be turned into steel plats
+
+**Pitch:** Strike iron and coal on a rusty ridge, dig the first ore by hand, then run haul trucks, a crusher and a steel mill that turn rock into steel plates and cash on their own. *(inferred (strong))*
+
+**Genre:** factory automation, run as a business
+
+**Controls:** mouse: click ore or coal to hand-mine; pick a building from the bottom bar and click to place; drag to lay belts and haul roads; R rotates; right-click picks a building up for a full refund; WASD or middle-drag pans, wheel zooms; Space pauses. *(guessed)*
+
+**Question:** is running a two-ingredient mine (trucks → crusher → belts → steel mill), finding its bottleneck and fixing it for profit, fun for 15–20 minutes? *(guessed)*
+
+**Hooks:** every truckload, ore chunk and coal lump is visible moving; the steel mill needs **both** crushed iron and coal, so the short ingredient shows instantly; running costs tick every second, so idle machines and trucks queuing at the crusher visibly bleed money. *(guessed)*
+
+**Intent:** soft or no failure *(you said: nothing you can lose)*
+
+## Look and references
+- Look: gritty working mine at dusk, busy, dusty, satisfying. Blocky riveted machines each with its own outline: excavator drills with a turning bit; big yellow haul trucks whose tray visibly fills with rust-red ore; the ROM crusher a hopper with jaws; the steel mill a large furnace with two input chutes and a tall stack; belts with moving chevrons; iron patches jagged rust-red rock, coal seams black and glossy. Palette: dark warm-brown dirt (ground), steel blue-grey (machines), rust-red/orange iron ore, black coal with blue-grey sheen, glowing amber (mill fire), silver (steel plates), safety yellow (trucks, belt edges, warnings), money green; shadows cool, light warm. Signature: the steel mill glows amber and puffs smoke while working; a starved machine goes dark with a yellow warning sign showing the missing ingredient. Every figure drawn, no emoji, no plain circles.
+- References: Factorio (the gritty industrial top-down feel and visible items; a guide only, none of its art or interface copied).
+- View: 2D · Camera: flat top-down, 32px tiles, pan and zoom *(you said: from above)*
+
+## First minute
+A dark ridge with a rust-red iron patch, a black coal seam, a rail loading dock on the right edge, and $250. A prompt: "Click the ore." Each click knocks a chunk loose that flies to the dock and sells. First order: "Ship 20 iron ore." You place an excavator drill on the ore; it digs by itself. You drag a belt to the dock: ore rolls along it, cash ticks up while your hands are free. That's the hook. The next order unlocks the ROM crusher and haul trucks: lay a haul road from the pit to the crusher, buy a truck, and watch it fill, drive, tip and return.
+
+## Challenge
+Minutes 0–3 easy (hand mining, drills). Minutes 3–6 the crusher and trucks arrive: too few trucks and ore piles at the pit, too many and they queue at the crusher. Then coal and the steel mill unlock: steel sells for far more than raw ore, but the mill needs crushed iron and coal in the right ratio, so one side always runs short at first. Machines and trucks cost running money each second, so a bad layout bleeds cash. No permanent bankruptcy: at $0 machines stall, and hand mining always works to climb back. Later orders ask for more steel at a higher rate.
+
+## Core loop
+- Build drills, haul roads, trucks, crusher, belts and steel mills (costs money).
+- Iron → trucks → crusher → belt → mill; coal → belt → mill; steel → dock → sold (earns money).
+- Spot the short ingredient, the truck queue or the jam; fix it; watch profit/min climb.
+- Fill the order, unlock the next machine, take a bigger order.
+
+## Goal & fail state
+- Win: ship 300 steel plates to the steelworks (the final order), after smaller orders. *(you said: usual; size guessed)*
+- No hard fail: going broke stalls machines until you hand-mine back. *(you said)*
+
+## Features
+- [x] Grid map with iron and coal patches, a rail dock that buys goods, and hand mining by click
+- [x] Excavator drills on ore or coal; belts (drag to lay, items visible)
+- [x] Haul trucks on drawn haul roads: load at the pit, drive to the ROM crusher, tip, return; buy more trucks
+- [x] ROM crusher: raw ore in, crushed ore out
+- [x] Steel mill: crushed iron ore + coal in, steel plates out
+- [x] Money: build costs, running cost per machine and truck, sale prices (ore < coal < steel), a live profit/min readout
+- [x] Order chain: 20 iron ore → 60 crushed ore → 20 steel → 300 steel, each unlocking a machine *(guessed)*
+- [x] Different rates (drill, truck, crusher, mill) shown on hover; jam and "missing ingredient" signs
+
+## Your systems
+- money, costs and sales (business) · in the slice
+- iron ore mine building (drills, belts) · in the slice
+- haul trucks from the mine to the ROM crusher · in the slice
+- coal mining · in the slice
+- steel mill turning iron ore and coal into steel plates · in the slice
+
+## Keep
+-
+
+## Avoid
+- Factorio's name, art, characters and interface
+
+## Out of scope
+- Power, fluids and a second network to feed: add it as a feature
+- Research that unlocks machines: grow it
+- Longer chains past steel (beams, gears): grow it
+- Copying a built line as a blueprint: change it after play
+- Trains, drones and robots that carry goods: add it as a feature
+
+## Build order
+1. The slice: hand mine → drill → belt → dock → money → haul road, trucks, crusher → coal + steel mill → order chain to 300 steel (soft failure at $0).
+2. Ore patches that run out, a splitter, jam-sign polish.
+
+---
+**Kill condition:** if balancing trucks, coal and iron against the mill still feels like busywork after two tuning rounds. *(guessed)*
+
+**Who it's for / what they feel:** players who like making things run on their own; they feel like a proud mine owner watching trucks roll and steel ship out. *(guessed)*
+
+**Games you love / don't:** Factorio (the style you named)

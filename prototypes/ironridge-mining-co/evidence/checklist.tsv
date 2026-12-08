@@ -1,0 +1,30 @@
+L1	pass	evidence/demo-chain.png	riveted blocky machines each with its own outline (figures.png), turning drill bit (index.html:881), yellow trucks with ore in the tray, crusher hopper with jaws, mill with stack, amber glow and smoke (index.html:395, 1082), chevron belts, rust-red ore and black glossy coal, warning signs showing the missing ingredient (index.html:1095); dusk vignette
+L2	pass	evidence/demo-chain.png	gritty industrial top-down look with items visible on belts and in trays; nothing of that game's art or interface used
+L3	pass	evidence/play.png	flat top-down 2D on 32px tiles; WASD/arrow/middle-drag pan and wheel zoom (index.html:610)
+F1	pass	evidence/play.png	grid map with iron and coal patches (index.html:180), rail dock that buys everything (index.html:968, 303), hand mining by click (index.html:550)
+F2	pass	evidence/demo-chain.png	excavators on ore and coal, drag-laid belts carrying visible items (index.html:589, 350)
+F3	pass	evidence/demo-chain.png	trucks drive drawn haul roads by path search, load at the bay, tip at the crusher and return (index.html:441, 481); more can be bought with tool 5
+F4	pass	evidence/demo-chain.png	trucks tip raw ore into the hopper; crushed ore comes out on the belt (index.html:378)
+F5	pass	evidence/demo-chain.png	mill takes 2 crushed + 1 coal and makes a steel plate; steel rides to the dock (index.html:387)
+F6	pass	evidence/demo-chain.png	build costs and per-machine running costs on the toolbar, upkeep charged every step (index.html:541, 684), prices ore $2 < coal $3 < crushed $4 < steel $30 (config.js), live profit/min in the top bar
+F7	pass	index.html:161	four orders: 20 ore, 60 crushed, 20 steel, 300 steel; each unlocks machines (bay/road/truck/crusher, mill, splitter)
+F8	pass	index.html:1255	hover shows each excavator, truck, crusher, mill and belt rate; BLOCKED / IDLE / STALLED signs and missing-ingredient signs over machines (index.html:1095)
+S1	pass	evidence/demo-chain.png	cash, profit/min, income and running costs in the top bar; sales at the dock
+S2	pass	evidence/demo-chain.png	excavators and belts on the iron patches
+S3	pass	evidence/demo-chain.png	two trucks on the haul road between the loading bay and the ROM crusher
+S4	pass	evidence/demo-chain.png	coal excavator on the seam belting coal to the mill
+S5	pass	evidence/demo-chain.png	steel mill fed by crushed ore and coal, steel plates on the belt to the dock (steel 19 shipped)
+M1	pass	evidence/title.png	start shows rust-red iron, black coal, the rail dock at the east edge (title.png) and $250 (play.png)
+M2	pass	evidence/play.png	hint bar: Click the rust-red iron ore to dig it by hand (index.html:1143)
+M3	pass	index.html:550	each click throws a chunk in an arc to the dock, where it sells (fly items, index.html:303)
+M4	pass	evidence/play.png	Order 1 of 4: Ship 20 iron ore, 0 / 20
+M5	pass	index.html:368	excavator placed on ore digs on its own at its tile rate; hint walks the player to it
+M6	pass	evidence/demo-chain.png	belt drag to the dock: items roll and sell, cash pops +$ at the dock
+M7	not_assessed	-	a feel line (the moment the hook pays off): only a person's play can judge it
+M8	pass	index.html:161	order 1 unlocks loading bay, haul road, truck and ROM crusher; hints walk through road, truck and crusher
+C1	not_assessed	-	the content is there (order 1 is hand digging and excavators) but the 0-3 minute pace needs a person's play
+C2	pass	index.html:481	bays fill and show FULL when trucks are short; trucks queue at the hopper and draw lined up behind (index.html:1039); the 3-6 minute timing is not measured
+C3	pass	index.html:387	mill needs both inputs and shows which is missing; steel at $30 vs raw ore $2
+C4	pass	index.html:684	every machine and truck charges upkeep each step whether busy or idle
+C5	pass	index.html:684	at $0 machines and trucks stall (STALLED sign), hint turns red, hand digging and belts still sell, so cash climbs back
+C6	pass	index.html:161	the final order asks for 300 steel after 20; no deadline (nothing to lose), so the higher rate is what finishing it needs

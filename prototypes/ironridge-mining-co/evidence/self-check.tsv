@@ -1,0 +1,92 @@
+time	2026-12-08 23:43:34
+keep	lines	0	pinned	0
+checklist	L1	unlisted	-	Look: gritty working mine at dusk, busy, dusty, satisfying. Blocky riveted machines each with its own outline: excavator drills with a turning bit; big yellow haul trucks whose tray visibly fills with rust-red ore; the ROM crusher a hopper with jaws; the steel mill a large furnace with two input chutes and a tall stack; belts with moving chevrons; iron patches jagged rust-red rock, coal seams black and glossy. Palette: dark warm-brown dirt (ground), steel blue-grey (machines), rust-red/orange iron ore, black coal with blue-grey sheen, glowing amber (mill fire), silver (steel plates), safety yellow (trucks, belt edges, warnings), money green; shadows cool, light warm. Signature: the steel mill glows amber and puffs smoke while working; a starved machine goes dark with a yellow warning sign showing the missing ingredient. Every figure drawn, no emoji, no plain circles.	
+checklist	L2	unlisted	-	References: Factorio (the gritty industrial top-down feel and visible items; a guide only, none of its art or interface copied).	
+checklist	L3	unlisted	-	View: 2D · Camera: flat top-down, 32px tiles, pan and zoom *(you said: from above)*	
+checklist	F1	unlisted	-	Grid map with iron and coal patches, a rail dock that buys goods, and hand mining by click	
+checklist	F2	unlisted	-	Excavator drills on ore or coal; belts (drag to lay, items visible)	
+checklist	F3	unlisted	-	Haul trucks on drawn haul roads: load at the pit, drive to the ROM crusher, tip, return; buy more trucks	
+checklist	F4	unlisted	-	ROM crusher: raw ore in, crushed ore out	
+checklist	F5	unlisted	-	Steel mill: crushed iron ore + coal in, steel plates out	
+checklist	F6	unlisted	-	Money: build costs, running cost per machine and truck, sale prices (ore < coal < steel), a live profit/min readout	
+checklist	F7	unlisted	-	Order chain: 20 iron ore → 60 crushed ore → 20 steel → 300 steel, each unlocking a machine *(guessed)*	
+checklist	F8	unlisted	-	Different rates (drill, truck, crusher, mill) shown on hover; jam and "missing ingredient" signs	
+checklist	S1	unlisted	-	money, costs and sales (business) · in the slice	
+checklist	S2	unlisted	-	iron ore mine building (drills, belts) · in the slice	
+checklist	S3	unlisted	-	haul trucks from the mine to the ROM crusher · in the slice	
+checklist	S4	unlisted	-	coal mining · in the slice	
+checklist	S5	unlisted	-	steel mill turning iron ore and coal into steel plates · in the slice	
+checklist	M1	unlisted	-	A dark ridge with a rust-red iron patch, a black coal seam, a rail loading dock on the right edge, and $250.	
+checklist	M2	unlisted	-	A prompt: "Click the ore."	
+checklist	M3	unlisted	-	Each click knocks a chunk loose that flies to the dock and sells.	
+checklist	M4	unlisted	-	First order: "Ship 20 iron ore."	
+checklist	M5	unlisted	-	You place an excavator drill on the ore; it digs by itself.	
+checklist	M6	unlisted	-	You drag a belt to the dock: ore rolls along it, cash ticks up while your hands are free.	
+checklist	M7	unlisted	-	That's the hook.	
+checklist	M8	unlisted	-	The next order unlocks the ROM crusher and haul trucks: lay a haul road from the pit to the crusher, buy a truck, and watch it fill, drive, tip and return.	
+checklist	C1	unlisted	-	Minutes 0–3 easy (hand mining, drills).	
+checklist	C2	unlisted	-	Minutes 3–6 the crusher and trucks arrive: too few trucks and ore piles at the pit, too many and they queue at the crusher.	
+checklist	C3	unlisted	-	Then coal and the steel mill unlock: steel sells for far more than raw ore, but the mill needs crushed iron and coal in the right ratio, so one side always runs short at first.	
+checklist	C4	unlisted	-	Machines and trucks cost running money each second, so a bad layout bleeds cash.	
+checklist	C5	unlisted	-	No permanent bankruptcy: at $0 machines stall, and hand mining always works to climb back.	
+checklist	C6	unlisted	-	Later orders ask for more steel at a higher rate.	
+browser	HeadlessChrome/158.0.0.0
+scene	play	0	title
+scene	play	1	play
+digits	log	18px "Trebuchet MS", "Segoe UI", Verdana, sans-serif	proportional	4.307
+digits	log	bold 26px "Trebuchet MS", "Segoe UI", Verdana, sans-serif	proportional	6.373
+digits	log	bold 22px "Trebuchet MS", "Segoe UI", Verdana, sans-serif	proportional	5.393
+digits	log	14px "Trebuchet MS", "Segoe UI", Verdana, sans-serif	proportional	3.35
+digits	log	bold 13px "Trebuchet MS", "Segoe UI", Verdana, sans-serif	proportional	3.187
+digits	log	bold 18px "Trebuchet MS", "Segoe UI", Verdana, sans-serif	proportional	4.412
+digits	log	13px "Trebuchet MS", "Segoe UI", Verdana, sans-serif	proportional	3.11
+measure	step-time	play	0.012	1.300	312
+lane	play	stop	5.2	273
+uncaught	play	0
+text	play	canvas	22,9,58,20	19.5	8.07	inside	CASH
+text	play	canvas	23,20,89,45	37.5	13.04	inside	$250
+text	play	canvas	200,9,285,21	19.5	8.14	inside	PROFIT / MIN
+text	play	canvas	201,22,243,44	31.5	13.11	inside	+$0
+text	play	canvas	330,26,486,42	22.5	11.75	inside	in $0 · running costs $0
+text	play	canvas	610,8,699,19	19.5	8.09	inside	ORDER 1 OF 4
+text	play	canvas	610,25,750,43	27.0	18.41	inside	Ship 20 iron ore
+text	play	canvas	901,28,938,40	19.5	15.21	inside	0 / 20
+text	play	canvas	1031,26,1116,40	22.5	13.01	inside	reward $300
+text	play	canvas	1235,9,1264,20	19.5	8.07	inside	0:05
+text	play	canvas	1220,29,1264,41	22.5	12.12	inside	steel 0
+text	play	canvas	354,68,930,85	24.0	16.08	inside	Click the rust-red iron ore to dig it by hand. Each chunk se
+text	play	canvas	263,613,1018,628	22.5	13.45	inside	R rotate · right-click: pick up (full refund) · Q: put tool 
+text	play	canvas	60,647,67,657	19.5	6.38	inside	1
+text	play	canvas	103,657,172,669	22.5	9.13	inside	Excavator
+text	play	canvas	103,676,130,690	22.5	7.51	inside	$60
+text	play	canvas	105,693,154,706	19.5	5.24	inside	-$9/min
+text	play	canvas	207,647,215,657	19.5	9.11	inside	2
+text	play	canvas	251,657,278,669	22.5	13.05	inside	Belt
+text	play	canvas	251,676,293,690	22.5	10.72	inside	$2/tile
+text	play	canvas	355,647,363,658	19.5	9.11	inside	3
+text	play	canvas	399,657,484,672	22.5	4.15	inside	Loading Bay
+text	play	canvas	400,678,462,689	19.5	5.67	inside	unlocks at
+text	play	canvas	399,694,445,705	19.5	9.66	inside	order 1
+text	play	canvas	503,647,511,657	19.5	9.11	inside	4
+text	play	canvas	547,657,616,669	22.5	4.15	inside	Haul Road
+text	play	canvas	548,678,610,689	19.5	5.67	inside	unlocks at
+text	play	canvas	547,694,593,705	19.5	9.66	inside	order 1
+text	play	canvas	651,647,659,658	19.5	9.11	inside	5
+text	play	canvas	695,657,770,669	22.5	4.15	inside	Haul Truck
+text	play	canvas	696,678,758,689	19.5	5.67	inside	unlocks at
+text	play	canvas	695,694,741,705	19.5	9.66	inside	order 1
+text	play	canvas	799,647,807,658	19.5	9.11	inside	6
+text	play	canvas	843,657,935,669	22.5	4.15	inside	ROM Crusher
+text	play	canvas	844,678,906,689	19.5	5.67	inside	unlocks at
+text	play	canvas	843,694,889,705	19.5	9.66	inside	order 1
+text	play	canvas	947,647,955,657	19.5	9.11	inside	7
+text	play	canvas	991,657,1053,669	22.5	4.15	inside	Steel Mill
+text	play	canvas	992,678,1054,689	19.5	5.67	inside	unlocks at
+text	play	canvas	991,694,1037,705	19.5	9.66	inside	order 2
+text	play	canvas	1095,647,1103,658	19.5	9.11	inside	8
+text	play	canvas	1139,657,1189,671	22.5	4.15	inside	Splitter
+text	play	canvas	1140,678,1202,689	19.5	5.67	inside	unlocks at
+text	play	canvas	1139,694,1185,705	19.5	9.66	inside	order 3
+screen	play	drawn
+shot	play	prototypes/ironridge-mining-co/evidence/play.png
+responds	changed	64

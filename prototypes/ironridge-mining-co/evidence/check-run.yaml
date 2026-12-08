@@ -1,0 +1,161 @@
+# The one-shot's small check (check-run/1).
+# Written by one-shot-check.sh --record: the results are /prototype's reading of
+# evidence/self-check.tsv; never edited by hand.
+kind: check-run/1
+engine: web
+browser: "HeadlessChrome/158.0.0.0"
+time: "2026-12-08 23:43:34"
+checks:
+  - id: boots
+    result: pass
+    evidence:
+      - "evidence/self-check.tsv"
+  - id: shot
+    result: pass
+    evidence:
+      - "evidence/play.png"
+  - id: outlines
+    result: pass
+    evidence:
+      - "evidence/figures.png"
+  - id: brief-words
+    result: pass
+    evidence:
+      - "evidence/brief-words.tsv"
+  - id: emoji
+    result: pass
+    evidence:
+      - "evidence/self-check.tsv"
+  - id: nearest-game
+    result: pass
+    evidence:
+      - "evidence/nearest-game.txt"
+brief_checklist:
+  - id: L1
+    result: pass
+    evidence: "evidence/demo-chain.png"
+    item: "Look: gritty working mine at dusk, busy, dusty, satisfying. Blocky riveted machines each with its own outline: excavator drills with a turning bit; big yellow haul trucks whose tray visibly fills with rust-red ore; the ROM crusher a hopper with jaws; the steel mill a large furnace with two input chutes and a tall stack; belts with moving chevrons; iron patches jagged rust-red rock, coal seams black and glossy. Palette: dark warm-brown dirt (ground), steel blue-grey (machines), rust-red/orange iron ore, black coal with blue-grey sheen, glowing amber (mill fire), silver (steel plates), safety yellow (trucks, belt edges, warnings), money green; shadows cool, light warm. Signature: the steel mill glows amber and puffs smoke while working; a starved machine goes dark with a yellow warning sign showing the missing ingredient. Every figure drawn, no emoji, no plain circles."
+  - id: L2
+    result: pass
+    evidence: "evidence/demo-chain.png"
+    item: "References: Factorio (the gritty industrial top-down feel and visible items; a guide only, none of its art or interface copied)."
+  - id: L3
+    result: pass
+    evidence: "evidence/play.png"
+    item: "View: 2D · Camera: flat top-down, 32px tiles, pan and zoom *(you said: from above)*"
+  - id: F1
+    result: pass
+    evidence: "evidence/play.png"
+    item: "Grid map with iron and coal patches, a rail dock that buys goods, and hand mining by click"
+  - id: F2
+    result: pass
+    evidence: "evidence/demo-chain.png"
+    item: "Excavator drills on ore or coal; belts (drag to lay, items visible)"
+  - id: F3
+    result: pass
+    evidence: "evidence/demo-chain.png"
+    item: "Haul trucks on drawn haul roads: load at the pit, drive to the ROM crusher, tip, return; buy more trucks"
+  - id: F4
+    result: pass
+    evidence: "evidence/demo-chain.png"
+    item: "ROM crusher: raw ore in, crushed ore out"
+  - id: F5
+    result: pass
+    evidence: "evidence/demo-chain.png"
+    item: "Steel mill: crushed iron ore + coal in, steel plates out"
+  - id: F6
+    result: pass
+    evidence: "evidence/demo-chain.png"
+    item: "Money: build costs, running cost per machine and truck, sale prices (ore < coal < steel), a live profit/min readout"
+  - id: F7
+    result: pass
+    evidence: "index.html:161"
+    item: "Order chain: 20 iron ore → 60 crushed ore → 20 steel → 300 steel, each unlocking a machine *(guessed)*"
+  - id: F8
+    result: pass
+    evidence: "index.html:1255"
+    item: "Different rates (drill, truck, crusher, mill) shown on hover; jam and \"missing ingredient\" signs"
+  - id: S1
+    result: pass
+    evidence: "evidence/demo-chain.png"
+    item: "money, costs and sales (business) · in the slice"
+  - id: S2
+    result: pass
+    evidence: "evidence/demo-chain.png"
+    item: "iron ore mine building (drills, belts) · in the slice"
+  - id: S3
+    result: pass
+    evidence: "evidence/demo-chain.png"
+    item: "haul trucks from the mine to the ROM crusher · in the slice"
+  - id: S4
+    result: pass
+    evidence: "evidence/demo-chain.png"
+    item: "coal mining · in the slice"
+  - id: S5
+    result: pass
+    evidence: "evidence/demo-chain.png"
+    item: "steel mill turning iron ore and coal into steel plates · in the slice"
+  - id: M1
+    result: pass
+    evidence: "evidence/title.png"
+    item: "A dark ridge with a rust-red iron patch, a black coal seam, a rail loading dock on the right edge, and $250."
+  - id: M2
+    result: pass
+    evidence: "evidence/play.png"
+    item: "A prompt: \"Click the ore.\""
+  - id: M3
+    result: pass
+    evidence: "index.html:550"
+    item: "Each click knocks a chunk loose that flies to the dock and sells."
+  - id: M4
+    result: pass
+    evidence: "evidence/play.png"
+    item: "First order: \"Ship 20 iron ore.\""
+  - id: M5
+    result: pass
+    evidence: "index.html:368"
+    item: "You place an excavator drill on the ore; it digs by itself."
+  - id: M6
+    result: pass
+    evidence: "evidence/demo-chain.png"
+    item: "You drag a belt to the dock: ore rolls along it, cash ticks up while your hands are free."
+  - id: M7
+    result: not_run
+    mark: not assessed
+    why: "a feel line (the moment the hook pays off): only a person's play can judge it"
+    item: "That's the hook."
+  - id: M8
+    result: pass
+    evidence: "index.html:161"
+    item: "The next order unlocks the ROM crusher and haul trucks: lay a haul road from the pit to the crusher, buy a truck, and watch it fill, drive, tip and return."
+  - id: C1
+    result: not_run
+    mark: not assessed
+    why: "the content is there (order 1 is hand digging and excavators) but the 0-3 minute pace needs a person's play"
+    item: "Minutes 0–3 easy (hand mining, drills)."
+  - id: C2
+    result: pass
+    evidence: "index.html:481"
+    item: "Minutes 3–6 the crusher and trucks arrive: too few trucks and ore piles at the pit, too many and they queue at the crusher."
+  - id: C3
+    result: pass
+    evidence: "index.html:387"
+    item: "Then coal and the steel mill unlock: steel sells for far more than raw ore, but the mill needs crushed iron and coal in the right ratio, so one side always runs short at first."
+  - id: C4
+    result: pass
+    evidence: "index.html:684"
+    item: "Machines and trucks cost running money each second, so a bad layout bleeds cash."
+  - id: C5
+    result: pass
+    evidence: "index.html:684"
+    item: "No permanent bankruptcy: at $0 machines stall, and hand mining always works to climb back."
+  - id: C6
+    result: pass
+    evidence: "index.html:161"
+    item: "Later orders ask for more steel at a higher rate."
+measures:
+  - id: step-time
+    value: 1.300
+    unit: ms
+    by: browser
+    detail: "mean 0.012 ms, slowest 1.300 ms, 312 steps"
