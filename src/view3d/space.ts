@@ -1,6 +1,7 @@
 // Where the mine's cells sit in the 3D world.
 
 import { NX, NY } from '../pit/terrain';
+import type { GroundCfg } from '../pit/terrain';
 
 /** A cell's width and a bench's height, in world units. */
 export const CELL = 3, BENCH = 1.4;
@@ -25,6 +26,8 @@ export interface ViewFrame {
   areas: { home: number[]; aim: number[] };
   /** How hard the camera shakes, 0 to 1: a blast has just gone off. */
   shake: number;
+  /** How fast machines drive over the ground: the service fleet finds its way with the haul trucks' own rules. */
+  ground: GroundCfg;
   /** Seconds a rig takes to drill a block, for its drill string. */
   drillTime: number;
   loadTime: number;

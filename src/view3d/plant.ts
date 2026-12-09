@@ -7,7 +7,7 @@ import * as THREE from 'three';
 import type { Pit } from '../pit/sim';
 import { NY, PLANT } from '../pit/terrain';
 import { M, blob, box, cyl, funnel, gable, group, hash, light } from './kit';
-import { MAX_WAGONS, makeTrain } from './models';
+import { MAX_WAGONS, makeTrain, makeUte } from './models';
 import { CELL, wx, wz } from './space';
 import type { ViewFrame } from './space';
 
@@ -61,10 +61,10 @@ const mast = (x: number, z: number, h = 8): THREE.Object3D => {
   const lamp = new THREE.PointLight('#ffe2a8', 0, 60, 1.5); lamp.position.set(x, h - 0.6, z); floods.push(lamp);
   return group(box(0.18, h, 0.18, M.frame, x, h / 2, z), box(1.2, 0.22, 0.5, M.white, x, h + 0.05, z), box(1.0, 0.06, 0.36, M.lamp, x, h - 0.08, z), lamp);
 };
-/** A light vehicle: a white ute. */
+/** A light vehicle, parked. */
 function ute(x: number, z: number, turn: number): THREE.Object3D {
-  const g = group(box(1.5, 0.35, 0.7, M.white, 0, 0.42, 0), box(0.6, 0.34, 0.66, M.white, 0.1, 0.75, 0), box(0.62, 0.2, 0.68, M.glass, 0.1, 0.78, 0), box(0.04, 0.5, 0.04, M.beacon, -0.55, 0.85, 0.25));
-  for (const [wxp, wzp] of [[0.5, 0.36], [0.5, -0.36], [-0.5, 0.36], [-0.5, -0.36]]) { const w = cyl(0.17, 0.17, 0.12, M.tyre, wxp, 0.17, wzp, 8); w.rotation.x = Math.PI / 2; g.add(w); }
+  const g = makeUte();
+  (g.userData.beacon as THREE.Mesh).visible = false; // parked
   g.position.set(x, 0, z); g.rotation.y = turn;
   return g;
 }

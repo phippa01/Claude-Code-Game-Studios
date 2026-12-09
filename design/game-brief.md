@@ -74,6 +74,7 @@ Minutes 0–3 easy (hand mining, drills). Minutes 3–6 the crusher and trucks a
 - [x] Cinematic lighting, day and night: a clock (Day 2 · 14:30) with the sun rising, crossing and setting; sky, haze and light follow the hour; moonlight, flood lamps and headlight pools at night; physically based surfaces, darkened corners and glow; 0 switches to fast graphics *(you said: do them all — improvement 9, cinematic lighting)*
 - [x] Ore grade and blending, and a moving market: every ore block has a grade (50–68% Fe), the stockyard blends, trains are paid the market price with a premium or penalty for grade, prices rise and fall, and you can hold sales or set a cut-off grade. New MARKET [7] and FLEET [6] panels *(you said: do them all — improvements 1 and 2)*
 - [x] Drill and blast: the top two benches dig as they are, the rock below is hard. A DRILL RIG (FLEET [6]) drills it and BLAST [9] breaks it, with a flash, dust and a shake; a few big blasts cost less than many small ones, and blasting can be set to automatic *(you said: do them all — improvement 3)*
+- [x] Detailed machines and life on site: haul trucks, shovels, drill rigs and the train have turning wheels, stairs, handrails, hydraulic rams and a working bucket; a water cart, a grader and light vehicles drive the haul roads, workers walk the plant, engines hum and the train sounds its horn
 
 ## Your systems
 - money, costs and sales (business) · in the slice

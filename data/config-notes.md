@@ -69,7 +69,8 @@ Running costs ($ per second, charged whether busy or idle: an idle machine bleed
 - `train_capacity`: loads a train takes; `train_load_rate`: loads/s; `train_wait`: s it waits at an empty stockpile
 - `contractN_loads`, `contractN_reward`: loads to ship and the $ bonus
 - `game_speed_max`: the fastest game speed, times normal
-- `cam_dist_min`, `cam_dist_max`: how close and how far the 3D camera zooms, in metres-ish world units
+- `cam_dist_min`, `cam_dist_max`: how close and how far the 3D camera zooms, in metres-ish world units. The closest was 28; it is 12 now that the machines have detail worth a close look (a haul truck is about 3.3 units long)
+- `ambience_volume`: how loud the site's background hum (engines, rock on steel) is at its loudest, against the other sounds. A first guess, kept low so it sits under the effects; 0 turns it off
 - `cam_pan_speed`: world units/s the 3D view moves on WASD at the opening zoom
 - `demo_trucks`, `demo_seconds`: the trucks the ready-made mine has (`?demo=1`, and behind the title), and how long `?demo=1` has run when it opens
 - `title_seconds`: how long the mine behind the title has been working when the page opens

@@ -7,7 +7,7 @@
 // drawn over the view, the scenes and the loop. Every value is in data/config.json.
 // Design: design/game-brief.md.
 
-import { isMuted, setMuted, sfx } from './audio';
+import { isMuted, setAmbience, setMuted, sfx } from './audio';
 import { CONFIG, tune } from './config';
 import { STEP, fmtTime, incomePerMinute } from './game/rules';
 import { clock, install, manual, params, seedFrom } from './hook';
@@ -414,6 +414,7 @@ function updatePlay(dt: number): void {
     stepPit(pit, cfg, dt);
     for (const e of pit.events) {
       if (e === 'blast') { sfx.blast(); ui.shake = 1; ui.soundT = 0.5; continue; }
+      if (e === 'train') { sfx.horn(); continue; }
       if (ui.soundT > 0 && e !== 'order') continue;
       if (e === 'drill') sfx.drill(); else if (e === 'load') sfx.dig(); else if (e === 'tip') sfx.tip(); else if (e === 'cash') sfx.cash(); else if (e === 'order') sfx.order();
       ui.soundT = 0.18;
@@ -708,8 +709,15 @@ function start(): void {
   if (at.length === 5 && at.every(Number.isFinite)) Object.assign(view.cam, { tx: (at[0] - NX / 2) * CELL, tz: (at[1] - NY / 2) * CELL, yaw: at[2], pitch: at[3], dist: at[4] });
   scene = 'play';
 }
+/** How loud the site's hum should be, 0 to 1: more machines at work is louder, and so is a closer view. Quiet when paused. */
+function humLevel(): number {
+  if (scene === 'pause') return 0;
+  const busy = pit.trucks.filter(o => o.path.length > 0).length + 2 * pit.shovels.filter(o => o.st === 'loading').length + 2 * pit.drills.filter(o => o.st === 'drilling').length;
+  return Math.min(1, 0.15 + busy / 14) * Math.max(0.3, Math.min(1, 1.3 - view.cam.dist / 200)) * (scene === 'title' ? 0.5 : 1);
+}
 function step(): void {
   if (pressed('KeyM')) setMuted(!isMuted());
+  setAmbience(humLevel());
   if (pressed('Digit0')) say(view.quality(!view.quality()) ? 'Graphics: fine (soft shadows and glow)' : 'Graphics: fast');
   if (scene === 'title') {
     view.cam.yaw += STEP * 0.035;
@@ -725,6 +733,8 @@ function step(): void {
   }
   hit.clear();
 }
+/** ?follow=<id>: the view stays on one machine (a machine's id, or -1 to -4 for the water cart, the grader and the two light vehicles). For pictures and checks. */
+const follow = params.has('follow') ? Number(params.get('follow')) : null;
 let sized = '';
 function fitView(): void {
   const key = `${canvas.style.width}|${canvas.style.height}|${canvas.style.marginTop}|${devicePixelRatio}`;
@@ -736,10 +746,11 @@ function fitView(): void {
 function drawFrame(): void {
   const t = clock.now();
   fitView();
+  if (follow !== null) { const w = view.where(follow); if (w) { view.cam.tx = w.x; view.cam.tz = w.z; } }
   ui.hover = scene !== 'title' && mouse.over && !overUI(mouse.x, mouse.y) && !ui.drag ? pickAt(mouse.x, mouse.y) : -1;
   const chosen = scene === 'title' ? null : selected();
   const areas = { home: chosen ? areaCells(pit, chosen.m.home) : [], aim: chosen && !ui.tool && ui.hover >= 0 && pit.plan[ui.hover] ? areaCells(pit, ui.hover) : [] };
-  view.sync(pit, { time: t, hour: hourNow(), survey: ui.survey, select: chosen ? ui.sel : -1, areas, shake: ui.shake, drillTime: cfg.drill_time, hover: ui.tool || ui.hover < 0 ? ui.hover : -1, box: ui.box, loadTime: cfg.shovel_load_time, hopperSize: hopperSize(pit, cfg), yardSize: yardSize(pit, cfg), trainSize: trainSize(pit, cfg), trainTravel: cfg.train_travel, conveyorTime: cfg.conveyor_time, coalBunker: cfg.coal_bunker, steelYard: cfg.steel_yard_capacity });
+  view.sync(pit, { time: t, hour: hourNow(), survey: ui.survey, select: chosen ? ui.sel : -1, areas, shake: ui.shake, ground: cfg, drillTime: cfg.drill_time, hover: ui.tool || ui.hover < 0 ? ui.hover : -1, box: ui.box, loadTime: cfg.shovel_load_time, hopperSize: hopperSize(pit, cfg), yardSize: yardSize(pit, cfg), trainSize: trainSize(pit, cfg), trainTravel: cfg.train_travel, conveyorTime: cfg.conveyor_time, coalBunker: cfg.coal_bunker, steelYard: cfg.steel_yard_capacity });
   view.render();
   ctx.clearRect(0, 0, W, H);
   // the corners fall away a little, like a photograph

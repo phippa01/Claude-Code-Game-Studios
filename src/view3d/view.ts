@@ -6,9 +6,12 @@
 import * as THREE from 'three';
 import type { Drill, Pit, Shovel, Truck } from '../pit/sim';
 import { NX, NY, blockKind, cell, inGrid } from '../pit/terrain';
-import { M, col, hash, setDark, smooth } from './kit';
+import { M, col, hash, setDark, smooth, soft } from './kit';
 import { LAND, makeLand } from './land';
-import { DRILL_RUN, MAST, makeDrill, makeShovel, makeTruck } from './models';
+import { makeLife } from './life';
+import type { Rover } from './life';
+import { DRILL_RUN, MAST, SHOVEL_STACK, TRUCK_STACK, makeDrill, makeShovel, makeTruck } from './models';
+import type { DrillParts, ShovelParts, TruckParts } from './models';
 import { makePlant } from './plant';
 import { makePost } from './post';
 import type { Post } from './post';
@@ -49,7 +52,7 @@ export function createView(canvas: HTMLCanvasElement, fine = true): {
   pick(ndcX: number, ndcY: number): number;
   project(x: number, y: number, z: number): { x: number; y: number; front: boolean };
   top(p: Pit, i: number): { x: number; y: number; z: number };
-  /** Where a shovel, a truck or a drill rig is drawn, by its id, or null when it has no model yet. */
+  /** Where a shovel, a truck or a drill rig is drawn, by its id, or null when it has no model yet. Ids below zero are the service fleet: -1 the water cart, -2 the grader, -3 and -4 the light vehicles. */
   where(id: number): { x: number; y: number; z: number } | null;
 } {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
@@ -143,11 +146,15 @@ export function createView(canvas: HTMLCanvasElement, fine = true): {
     });
     for (const m of [shrubs, trunks, crowns, rocks]) m.instanceMatrix.needsUpdate = true;
   }
-  // dust behind moving trucks: puffs that swell, drift up and thin out
-  const DUST = 320, DUST_LIFE = 1.9, DUST_EVERY = 0.2;
-  const dust = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.5, 1), new THREE.MeshLambertMaterial({ color: '#e0b890', transparent: true, opacity: 0.34, depthWrite: false }), DUST);
+  // dust behind moving trucks, diesel smoke from engines under load, spray behind the water cart:
+  // soft puffs that swell, drift up and thin out
+  const DUST = 640, DUST_EVERY = 0.2, ROAD = 0, SMOKE = 1, SPRAY = 2;
+  /** Each kind of puff: its colour, how long it lasts in seconds, and how far it climbs. */
+  const PUFF = [{ c: col('#e3bd96'), life: 1.9, rise: 1.3 }, { c: col('#3d3a38'), life: 1.2, rise: 2.6 }, { c: col('#c3d0d8'), life: 0.6, rise: 0.2 }];
+  const dust = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.5, 2), soft(new THREE.MeshLambertMaterial({ color: '#ffffff', transparent: true, opacity: 0.55, depthWrite: false })), DUST);
   dust.frustumCulled = false; dust.renderOrder = 1; scene.add(dust);
-  const puffs: { x: number; y: number; z: number; t: number; big: number }[] = [];
+  for (let n = 0; n < DUST; n++) dust.setColorAt(n, PUFF[ROAD].c);
+  const puffs: { x: number; y: number; z: number; t: number; big: number; kind: number }[] = [];
   let puffN = 0, puffSlot = -1, puffT = 0;
 
   // pools of light on the ground at night: ahead of each truck, and at each shovel's face
@@ -168,13 +175,13 @@ export function createView(canvas: HTMLCanvasElement, fine = true): {
   holes.frustumCulled = false; holes.receiveShadow = true; holes.count = 0; scene.add(holes);
   // a blast: a flash at each block, then a plume of dust that climbs, spreads and thins
   const PLUMES = 220, PLUME_LIFE = 3.4, RIPPLE = 0.045;
-  const plumes = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.5, 1), new THREE.MeshLambertMaterial({ color: '#c9b192', transparent: true, opacity: 0.42, depthWrite: false }), PLUMES * 3);
+  const plumes = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.5, 2), soft(new THREE.MeshLambertMaterial({ color: '#c9b192', transparent: true, opacity: 0.62, depthWrite: false }), 1.1), PLUMES * 3);
   const flashMat = new THREE.MeshBasicMaterial({ color: '#ffd9a0', transparent: true, opacity: 0.9, depthWrite: false, fog: false }); flashMat.color.multiplyScalar(4);
   const flashes = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.5, 1), flashMat, PLUMES);
   for (const m of [plumes, flashes]) { m.frustumCulled = false; m.renderOrder = 1; m.count = 0; scene.add(m); }
   const boom = new THREE.PointLight('#ffb060', 0, 90, 1.6); scene.add(boom);
 
-  const plant = makePlant(scene);
+  const plant = makePlant(scene), life = makeLife(scene);
 
   // ---- machines, kept by id ----------------------------------------------------------------
   const trucks = new Map<number, THREE.Group>(), shovels = new Map<number, THREE.Group>(), drills = new Map<number, THREE.Group>();
@@ -182,6 +189,8 @@ export function createView(canvas: HTMLCanvasElement, fine = true): {
   const ray = new THREE.Raycaster(), v2 = new THREE.Vector2(), v3 = new THREE.Vector3();
   /** The mine last drawn: what a click lands on. */
   let picked: Pit | null = null;
+  /** Where the service fleet was last drawn. */
+  let roving: Rover[] = [];
 
   function rebuildOverlay(p: Pit, f: ViewFrame): void {
     const key = `${f.hover}:${f.box ? `${f.box.x0},${f.box.y0},${f.box.x1},${f.box.y1},${f.box.kind}` : ''}:${p.ver}:${f.areas.home.length},${f.areas.home[0] ?? -1}:${f.areas.aim.length},${f.areas.aim[0] ?? -1}`;
@@ -226,7 +235,19 @@ export function createView(canvas: HTMLCanvasElement, fine = true): {
     return y;
   }
 
+  /** How far a machine has moved over the ground since it was last drawn: what turns its wheels. */
+  function driven(g: THREE.Group): number {
+    const was = g.userData.at as THREE.Vector3 | undefined;
+    if (!was) { g.userData.at = g.position.clone(); return 0; }
+    const d = Math.hypot(g.position.x - was.x, g.position.z - was.z);
+    was.copy(g.position);
+    return d < 2 ? d : 0; // further than that in one frame is a new mine, not a drive
+  }
+  /** A point of a machine heading at an angle, in the world: lx ahead of its middle, lz to its right. */
+  const reach = (g: THREE.Group, ang: number, lx: number, lz: number): { x: number; z: number } => ({ x: g.position.x + Math.cos(ang) * lx - Math.sin(ang) * lz, z: g.position.z + Math.sin(ang) * lx + Math.cos(ang) * lz });
+
   function syncTruck(p: Pit, tr: Truck, g: THREE.Group): void {
+    const parts = g.userData as TruckParts;
     place(tr, g.position);
     let want = tr.ang;
     const sh = tr.st === 'atShovel' ? p.shovels.find(o => o.id === tr.tgt) : undefined;
@@ -239,36 +260,41 @@ export function createView(canvas: HTMLCanvasElement, fine = true): {
     // on a ramp the truck leans with it: the ground a little ahead against a little behind
     const here = settle(p, g), bx = Math.floor(g.position.x / CELL + NX / 2), by = Math.floor(g.position.z / CELL + NY / 2), cellBase = inGrid(bx, by) ? p.h[cell(bx, by)] * BENCH : 0;
     const ahead = groundAt(p, g.position.x + Math.cos(ang) * 0.8, g.position.z + Math.sin(ang) * 0.8), behind = groundAt(p, g.position.x - Math.cos(ang) * 0.8, g.position.z - Math.sin(ang) * 0.8);
-    const body = g.userData.body as THREE.Group, lean = Math.abs(here - cellBase) > 0.03 ? Math.max(-0.6, Math.min(0.6, Math.atan2(ahead - behind, 1.6))) : 0;
-    body.rotation.z += (lean - body.rotation.z) * 0.4;
-    (g.userData.tray as THREE.Group).rotation.z = tr.tip * 0.9;
-    const load = g.userData.load as THREE.Mesh;
-    load.visible = tr.load !== null && tr.tip < 0.8;
-    if (tr.load) load.material = tr.load === 'ore' ? M.ore : tr.load === 'coal' ? M.coal : M.waste;
-    (g.userData.beacon as THREE.Mesh).visible = (p.t * 1.6 + tr.id * 0.37) % 1 < 0.5;
+    const lean = Math.abs(here - cellBase) > 0.03 ? Math.max(-0.6, Math.min(0.6, Math.atan2(ahead - behind, 1.6))) : 0;
+    parts.body.rotation.z += (lean - parts.body.rotation.z) * 0.4;
+    parts.tip(tr.tip); parts.roll(driven(g));
+    parts.load.visible = tr.load !== null && tr.tip < 0.8;
+    if (tr.load) parts.load.material = tr.load === 'ore' ? M.ore : tr.load === 'coal' ? M.coal : M.waste;
+    parts.beacon.visible = (p.t * 1.6 + tr.id * 0.37) % 1 < 0.5;
   }
 
   function syncShovel(p: Pit, sh: Shovel, g: THREE.Group, f: ViewFrame): void {
     place(sh, g.position); g.position.x += Math.sin(sh.ang) * 0.45; g.position.z -= Math.cos(sh.ang) * 0.45; settle(p, g);
-    (g.userData.beacon as THREE.Mesh).visible = sh.st === 'loading' && (p.t * 1.6 + sh.id * 0.37) % 1 < 0.5;
+    const parts = g.userData as ShovelParts;
+    parts.beacon.visible = sh.st === 'loading' && (p.t * 1.6 + sh.id * 0.37) % 1 < 0.5;
     g.rotation.y = -turn(g, sh.ang, 0.12);
-    const top = g.userData.top as THREE.Group, boom = g.userData.boom as THREE.Group, stick = g.userData.stick as THREE.Group;
-    if (sh.st === 'loading') { // three passes a truck: dig at the face, swing to the truck, tip
+    let dip = 0, out = 0, curl = -0.2, full = false;
+    if (sh.st === 'loading') { // three passes a truck: crowd the bucket into the face, swing to the truck, tip it out, swing back
       const ph = (sh.t / f.loadTime * 3) % 1, swing = ph < 0.35 ? 0 : ph < 0.55 ? (ph - 0.35) / 0.2 : ph < 0.8 ? 1 : 1 - (ph - 0.8) / 0.2;
-      top.rotation.y = -swing * 1.75;
-      boom.rotation.z = 0.75 - (ph < 0.35 ? Math.sin(ph / 0.35 * Math.PI) * 0.45 : 0);
-      stick.rotation.z = -1.9 + (ph < 0.35 ? ph / 0.35 * 0.6 : 0.6 - (ph > 0.55 && ph < 0.8 ? (ph - 0.55) / 0.25 * 0.6 : ph >= 0.8 ? 0.6 : 0));
-    } else { top.rotation.y *= 0.9; boom.rotation.z = 0.75; stick.rotation.z = -1.9; }
+      parts.top.rotation.y = -swing * 1.75;
+      dip = ph < 0.35 ? Math.sin(ph / 0.35 * Math.PI) * 0.45 : 0;
+      out = ph < 0.35 ? ph / 0.35 * 0.6 : ph < 0.55 ? 0.6 : ph < 0.8 ? 0.6 - (ph - 0.55) / 0.25 * 0.6 : 0;
+      curl = ph < 0.35 ? -0.2 + ph / 0.35 * 0.8 : ph < 0.6 ? 0.6 : ph < 0.72 ? 0.6 - (ph - 0.6) / 0.12 * 1.6 : ph < 0.85 ? -1 : -1 + (ph - 0.85) / 0.15 * 0.8;
+      full = ph > 0.2 && ph < 0.68;
+    } else parts.top.rotation.y *= 0.9;
+    parts.pose(dip, out, curl);
+    parts.load.visible = full;
+    if (full && sh.tgt >= 0) { const kind = blockKind(p, sh.tgt); parts.load.material = kind === 'ore' ? M.ore : kind === 'coal' ? M.coal : M.waste; }
   }
 
   function syncDrill(p: Pit, dr: Drill, g: THREE.Group, f: ViewFrame): void {
     place(dr, g.position); settle(p, g);
     g.rotation.y = -turn(g, dr.ang, 0.15);
-    const mast = g.userData.mast as THREE.Group, head = g.userData.head as THREE.Group, drilling = dr.st === 'drilling';
-    mast.rotation.z += ((drilling ? 0 : 1.22) - mast.rotation.z) * 0.1; // the mast stands up to drill and lies back to travel
-    head.position.y = MAST - 1.35 - (drilling ? Math.min(1, dr.t / f.drillTime) * DRILL_RUN : 0);
-    if (drilling) (g.userData.pipe as THREE.Mesh).rotation.y = f.time * 11;
-    (g.userData.beacon as THREE.Mesh).visible = drilling && (p.t * 1.6 + dr.id * 0.37) % 1 < 0.5;
+    const parts = g.userData as DrillParts, drilling = dr.st === 'drilling';
+    parts.raise(parts.lean + ((drilling ? 0 : 1.22) - parts.lean) * 0.1); // the mast stands up to drill and lies back to travel
+    parts.head.position.y = MAST - 1.35 - (drilling ? Math.min(1, dr.t / f.drillTime) * DRILL_RUN : 0);
+    if (drilling) parts.pipe.rotation.y = f.time * 11;
+    parts.beacon.visible = drilling && (p.t * 1.6 + dr.id * 0.37) % 1 < 0.5;
   }
   /** Sets out the cuttings round every drilled hole: four holes a block. */
   function setHoles(p: Pit): void {
@@ -326,23 +352,41 @@ export function createView(canvas: HTMLCanvasElement, fine = true): {
       syncFleet(p.shovels, shovels, makeShovel, (v, g) => syncShovel(p, v, g, f));
       syncFleet(p.drills, drills, makeDrill, (v, g) => syncDrill(p, v, g, f));
       syncBlast(p);
+      const rovers = roving = life.sync(p, f.ground, f.time, (X, Z) => groundAt(p, X, Z));
       if (p.t < puffT) { puffs.length = 0; puffSlot = -1; } // a new mine
       puffT = p.t;
       const slot = Math.floor(p.t / DUST_EVERY);
       if (slot !== puffSlot) {
         puffSlot = slot;
-        const puff = (x: number, y: number, z: number, big: number, n: number): void => { puffs[puffN++ % DUST] = { x: x + (hash(slot, n, 41) - 0.5) * 0.8, y, z: z + (hash(slot, n, 42) - 0.5) * 0.8, t: p.t, big }; };
+        const puff = (x: number, y: number, z: number, big: number, n: number, kind = ROAD): void => {
+          const at = puffN++ % DUST, wide = kind === ROAD ? 0.8 : 0.15;
+          puffs[at] = { x: x + (hash(slot, n, 41) - 0.5) * wide, y, z: z + (hash(slot, n, 42) - 0.5) * wide, t: p.t, big, kind };
+          dust.setColorAt(at, PUFF[kind].c);
+        };
         for (const tr of p.trucks) {
-          const g = trucks.get(tr.id)!, moving = tr.path.length && tr.st !== 'atShovel' && tr.st !== 'atCrusher' && tr.st !== 'atMill';
+          const g = trucks.get(tr.id)!, a = (g.userData.ang as number | undefined) ?? tr.ang, moving = tr.path.length && tr.st !== 'atShovel' && tr.st !== 'atCrusher' && tr.st !== 'atMill';
           if (moving) puff(g.position.x - Math.cos(tr.ang) * 1.3, g.position.y + 0.3, g.position.z - Math.sin(tr.ang) * 1.3, 1, tr.id);
-          else if (tr.tip > 0.4 && tr.load) { const a = (g.userData.ang as number | undefined) ?? tr.ang; puff(g.position.x - Math.cos(a) * 2.4, g.position.y + 0.6, g.position.z - Math.sin(a) * 2.4, 1.7, tr.id); } // the load going over the edge
+          else if (tr.tip > 0.4 && tr.load) puff(g.position.x - Math.cos(a) * 2.4, g.position.y + 0.6, g.position.z - Math.sin(a) * 2.4, 1.7, tr.id); // the load going over the edge
+          if (moving && tr.load) { const s = reach(g, a, TRUCK_STACK.x, TRUCK_STACK.z); puff(s.x, g.position.y + TRUCK_STACK.y, s.z, 0.42, 3000 + tr.id, SMOKE); } // a loaded truck works its engine hard
         }
-        for (const sh of p.shovels) if (sh.st === 'loading' && sh.tgt >= 0 && (sh.t / f.loadTime * 3) % 1 < 0.4) puff(wx(sh.tgt % NX) + CELL / 2, p.h[sh.tgt] * BENCH + 0.3, wz((sh.tgt / NX) | 0) + CELL / 2, 1.4, 1000 + sh.id); // the bucket biting the face
-        for (const dr of p.drills) if (dr.st === 'drilling') { const g = drills.get(dr.id)!; puff(g.position.x + Math.cos(dr.ang) - Math.sin(dr.ang) * 0.3, g.position.y + 0.2, g.position.z + Math.sin(dr.ang) + Math.cos(dr.ang) * 0.3, 0.8, 2000 + dr.id); } // cuttings blown out of the hole
+        for (const sh of p.shovels) {
+          if (sh.st !== 'loading') continue;
+          const g = shovels.get(sh.id)!, top = (g.userData as ShovelParts).top, s = reach(g, ((g.userData.ang as number | undefined) ?? sh.ang) - top.rotation.y, SHOVEL_STACK.x, SHOVEL_STACK.z);
+          puff(s.x, g.position.y + SHOVEL_STACK.y, s.z, 0.5, 4000 + sh.id, SMOKE);
+          if (sh.tgt >= 0 && (sh.t / f.loadTime * 3) % 1 < 0.4) puff(wx(sh.tgt % NX) + CELL / 2, p.h[sh.tgt] * BENCH + 0.3, wz((sh.tgt / NX) | 0) + CELL / 2, 1.4, 1000 + sh.id); // the bucket biting the face
+        }
+        for (const dr of p.drills) if (dr.st === 'drilling') { const g = drills.get(dr.id)!, s = reach(g, dr.ang, 1, 0.3); puff(s.x, g.position.y + 0.2, s.z, 0.8, 2000 + dr.id); } // cuttings blown out of the hole
+        for (const r of rovers) {
+          if (!r.moving) continue;
+          const cos = Math.cos(r.ang), sin = Math.sin(r.ang), back = r.kind === 'ute' ? 0.7 : 1.5, n = 5000 + Math.round(r.x * 7);
+          if (r.kind !== 'cart') puff(r.x - cos * back, r.y + 0.2, r.z - sin * back, r.kind === 'ute' ? 0.45 : 0.8, n);
+          else for (const side of [-0.6, 0, 0.6]) puff(r.x - cos * 1.9 - sin * side, r.y + 0.25, r.z - sin * 1.9 + cos * side, 0.5, n + side * 10, SPRAY); // the spray bar wetting the road
+        }
+        dust.instanceColor!.needsUpdate = true;
       }
       for (let n = 0; n < DUST; n++) {
-        const pf = puffs[n], u = pf ? (p.t - pf.t) / DUST_LIFE : 1, sc = u >= 1 || u < 0 ? 0 : (0.5 + 2.1 * u) * Math.sqrt(1 - u) * (pf ? pf.big : 1);
-        mtx.makeScale(sc, sc * 0.7, sc).setPosition(pf ? pf.x : 0, pf ? pf.y + u * 1.3 : -50, pf ? pf.z : 0);
+        const pf = puffs[n], k = PUFF[pf ? pf.kind : ROAD], u = pf ? (p.t - pf.t) / k.life : 1, sc = u >= 1 || u < 0 ? 0 : (0.5 + 2.1 * u) * Math.sqrt(1 - u) * (pf ? pf.big : 1);
+        mtx.makeScale(sc, sc * 0.7, sc).setPosition(pf ? pf.x : 0, pf ? pf.y + u * k.rise : -50, pf ? pf.z : 0);
         dust.setMatrixAt(n, mtx);
       }
       dust.instanceMatrix.needsUpdate = true;
@@ -368,6 +412,7 @@ export function createView(canvas: HTMLCanvasElement, fine = true): {
       };
       if (sky.dark > 0.02) {
         for (const tr of p.trucks) { const g = trucks.get(tr.id); if (!g) continue; const a = (g.userData.ang as number | undefined) ?? tr.ang; pool(g.position.x + Math.cos(a) * 4.6, groundAt(p, g.position.x + Math.cos(a) * 3.4, g.position.z + Math.sin(a) * 3.4), g.position.z + Math.sin(a) * 4.6, a, 7.5, 4.6); }
+        for (const r of rovers) if (r.moving) { const reach = r.kind === 'ute' ? 2.6 : 4; pool(r.x + Math.cos(r.ang) * reach, r.y, r.z + Math.sin(r.ang) * reach, r.ang, reach * 1.5, reach); }
         for (const dr of p.drills) { const g = drills.get(dr.id); if (!g) continue; pool(g.position.x + Math.cos(dr.ang) * 1.6, g.position.y, g.position.z + Math.sin(dr.ang) * 1.6, dr.ang, 6, 6); }
         for (const sh of p.shovels) { const g = shovels.get(sh.id); if (!g) continue; pool(g.position.x + Math.cos(sh.ang) * 3.2, groundAt(p, g.position.x + Math.cos(sh.ang) * 3.2, g.position.z + Math.sin(sh.ang) * 3.2), g.position.z + Math.sin(sh.ang) * 3.2, sh.ang, 9, 8); }
       }
@@ -388,6 +433,6 @@ export function createView(canvas: HTMLCanvasElement, fine = true): {
       return { x: (v3.x + 1) / 2, y: (1 - v3.y) / 2, front: v3.z < 1 };
     },
     top(p, i) { return { x: wx(i % NX) + CELL / 2, y: p.h[i] * BENCH, z: wz((i / NX) | 0) + CELL / 2 }; },
-    where(id) { const g = trucks.get(id) ?? shovels.get(id) ?? drills.get(id); return g ? { x: g.position.x, y: g.position.y, z: g.position.z } : null; },
+    where(id) { const g = id < 0 ? roving[-id - 1] : (trucks.get(id) ?? shovels.get(id) ?? drills.get(id))?.position; return g ? { x: g.x, y: g.y, z: g.z } : null; },
   };
 }

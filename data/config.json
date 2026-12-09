@@ -1,6 +1,7 @@
 {
   "seed": 1,
   "volume": { "value": 0.5, "min": 0, "max": 1, "step": 0.05 },
+  "ambience_volume": { "value": 0.12, "min": 0, "max": 0.5, "step": 0.01 },
   "start_money": { "value": 250, "min": 0, "max": 5000, "step": 10 },
   "price_ore": { "value": 2, "min": 0, "max": 20, "step": 0.5 },
   "price_coal": { "value": 3, "min": 0, "max": 20, "step": 0.5 },
@@ -100,7 +101,7 @@
   "steel_ore_bin": { "value": 6, "min": 1, "max": 100, "step": 1 },
   "coal_bunker": { "value": 8, "min": 1, "max": 100, "step": 1 },
   "game_speed_max": { "value": 4, "min": 1, "max": 16, "step": 1 },
-  "cam_dist_min": { "value": 28, "min": 10, "max": 80, "step": 2 },
+  "cam_dist_min": { "value": 12, "min": 6, "max": 80, "step": 2 },
   "cam_dist_max": { "value": 320, "min": 100, "max": 500, "step": 10 },
   "cam_pan_speed": { "value": 45, "min": 10, "max": 200, "step": 5 },
   "demo_trucks": { "value": 4, "min": 1, "max": 12, "step": 1 },

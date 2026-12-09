@@ -2,6 +2,7 @@
 // three.js r186. Nothing in here knows about the mine.
 
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 /** A colour from a hex string. */
 export const col = (hex: string): THREE.Color => new THREE.Color(hex);
@@ -35,6 +36,7 @@ export const M = {
   clad: lam('#cfc8b6', 0.6, 0.25), cladDark: lam('#a9a393', 0.6, 0.25), roof: lam('#6f8797', 0.45, 0.4), frame: lam('#a9b0b3', 0.45, 0.65), dark: lam('#24262a', 0.6, 0.4), rust: lam('#8a4a34', 0.9, 0.2), brick: lam('#7a5547', 0.95),
   trunk: lam('#d9d2c2', 0.9), leaf: lam('#6f8a4a', 0.9), rock: lam('#8f6f5c', 1), cloud: new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.8, fog: false, depthWrite: false }),
   lamp: glow('#fff6d8'), beacon: glow('#ffb020', 2.2), hot: glow('#ff8a2a', 2), red: glow('#ff3b30', 2), paint: lam('#f2c21b', 0.6),
+  hivis: lam('#ff6a14', 0.8), lime: lam('#c8e83a', 0.8), skin: lam('#c99a78', 0.9), navy: lam('#27334a', 0.9), tank: lam('#d8dde0', 0.75, 0.1), chrome: lam('#d5dadd', 0.22, 0.9), flag: lam('#ff5a1f', 0.8),
 };
 
 const LAMP = col('#fff2cf'), CLOUD_DAY = col('#ffffff'), CLOUD_NIGHT = col('#1b2233');
@@ -96,4 +98,56 @@ export function group(...parts: THREE.Object3D[]): THREE.Group {
   const g = new THREE.Group();
   if (parts.length) g.add(...parts);
   return g;
+}
+
+/**
+ * Welds parts that never move against each other into one mesh for each material, so a
+ * machine built from hundreds of small shapes is drawn as a handful. The parts must be made
+ * of the kit's boxes, cylinders and balls.
+ */
+export function weld(...parts: THREE.Object3D[]): THREE.Group {
+  const holder = group(...parts), by = new Map<THREE.Material, THREE.BufferGeometry[]>();
+  holder.updateMatrixWorld(true);
+  holder.traverse(o => {
+    const m = o as THREE.Mesh;
+    if (!m.isMesh) return;
+    const list = by.get(m.material as THREE.Material) ?? [];
+    list.push(m.geometry.clone().applyMatrix4(m.matrixWorld)); by.set(m.material as THREE.Material, list);
+  });
+  const out = new THREE.Group();
+  for (const [mat, geos] of by) { const mesh = new THREE.Mesh(mergeGeometries(geos), mat); mesh.castShadow = true; mesh.receiveShadow = true; out.add(mesh); }
+  return out;
+}
+
+/** Builds a part the first time it is asked for, and after that hands out copies that share its shapes. */
+export function once(make: () => THREE.Group): () => THREE.Group {
+  let made: THREE.Group | null = null;
+  return () => (made ??= make()).clone();
+}
+
+/**
+ * Makes a see-through material fade toward its outline, so a ball of it reads as a soft puff
+ * of dust or smoke and not as a solid shape. For materials lit the simple (Lambert) way.
+ */
+export function soft<T extends THREE.Material>(mat: T, power = 1.5): T {
+  mat.onBeforeCompile = sh => {
+    sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n\tdiffuseColor.a *= pow( abs( dot( normal, normalize( vViewPosition ) ) ), ${power.toFixed(2)} );`);
+  };
+  return mat;
+}
+
+const RAM = new THREE.CylinderGeometry(1, 1, 1, 8); RAM.rotateZ(-Math.PI / 2); RAM.translate(0.5, 0, 0);
+/** A hydraulic ram between two points that move: a fat barrel fixed at one end and a bright rod that reaches the other. */
+export interface Ram { set(ax: number, ay: number, bx: number, by: number): void }
+/** Adds a ram to a part, lying in the part's x-y plane at depth z. set() moves its two ends. */
+export function ram(parent: THREE.Object3D, z: number, barrel: number, r: number): Ram {
+  const b = new THREE.Mesh(RAM, M.dark), rod = new THREE.Mesh(RAM, M.chrome);
+  b.castShadow = true; rod.castShadow = true; parent.add(b, rod);
+  return {
+    set(ax, ay, bx, by) {
+      const a = Math.atan2(by - ay, bx - ax), len = Math.hypot(bx - ax, by - ay);
+      b.position.set(ax, ay, z); b.rotation.z = a; b.scale.set(Math.min(barrel, len), r, r);
+      rod.position.set(ax, ay, z); rod.rotation.z = a; rod.scale.set(len, r * 0.55, r * 0.55);
+    },
+  };
 }

@@ -925,7 +925,7 @@ function stepPlant(p: Pit, c: PitCfg, dt: number): void {
   }
   const tn = p.train, size = trainSize(p, c);
   tn.t += dt;
-  if (tn.st === 'away' && tn.t >= c.train_interval) { tn.st = 'in'; tn.t = 0; }
+  if (tn.st === 'away' && tn.t >= c.train_interval) { tn.st = 'in'; tn.t = 0; p.events.push('train'); }
   else if (tn.st === 'in' && tn.t >= c.train_travel) { tn.st = 'loading'; tn.t = 0; tn.load = 0; tn.steel = 0; tn.acc = 0; tn.wait = 0; }
   else if (tn.st === 'loading') {
     const ore = (): boolean => p.stock > 0 && !p.hold; // ore held back stays in the yard
