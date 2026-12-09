@@ -294,3 +294,43 @@ test('a drill rig bought in the fleet panel drills the hard rock, and Blast brea
   expect(drilled.money - fired.money).toBeGreaterThanOrEqual(config.blast_cost_fixed.value + drilled.holes * config.blast_cost_block.value);
   expect(errors).toEqual([]);
 });
+
+/** What the browser keeps of the mine: the cash, the time and the shovels of the game on screen. */
+const kept = (page: Page): Promise<{ scene: string; money: number; t: number; shovels: number }> => page.evaluate(() => {
+  const g = window.game!, p = g.state as { money: number; t: number; shovels: unknown[] };
+  return { scene: g.scene, money: p.money, t: p.t, shovels: p.shovels.length };
+});
+
+/** This test loads the page three times, and each load builds the 3D site in a software renderer. */
+const REOPEN_TIMEOUT_MS = 90_000;
+
+test('a mine that was paused is offered on the title when the page is opened again, and N starts a new one', async ({ page }) => {
+  const PLAYED_STEPS = 600;
+  test.setTimeout(REOPEN_TIMEOUT_MS);
+  await open(page, `manual=1&seed=${SEED}&scene=play`);
+  await key(page, 'Digit4'); // a shovel: the saved mine is not the one a new game starts with
+  await step(page, PLAYED_STEPS);
+  await key(page, 'Space'); // pausing saves
+  const left = await kept(page);
+
+  const errors = await open(page, 'manual=1');
+  const title = await page.evaluate(() => window.game!.scene);
+  await key(page, 'Enter');
+  const back = await kept(page);
+  await open(page, 'manual=1');
+  await key(page, 'KeyN');
+  const fresh = await kept(page);
+
+  expect(left).toMatchObject({ scene: 'pause', shovels: 1 });
+  expect(title).toBe('title');
+  expect(back.scene).toBe('play');
+  expect(back.shovels).toBe(1);
+  expect(back.money).toBeCloseTo(left.money - waitingCost(back.t - left.t), 0);
+  expect(fresh).toMatchObject({ scene: 'play', shovels: 0 });
+  expect(errors).toEqual([]);
+});
+
+/** What a waiting mine with one shovel costs to run for the given seconds: the plant and the shovel. */
+function waitingCost(seconds: number): number {
+  return seconds * (config.upkeep_plant.value + config.upkeep_shovel.value);
+}

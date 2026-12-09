@@ -82,10 +82,13 @@ export function makeRng(seed: number): () => number {
  * The block model. The iron orebody is a lens that outcrops in a few cells at the surface and
  * widens with depth, so the richest ore is deepest and under the most waste. The coal is a
  * seam: a small outcrop to the north-west, then a wide, thin sheet one and two benches down,
- * so it is shallow ground with little waste over it. The same seed gives the same ground.
+ * so it is shallow ground with little waste over it. A second iron orebody lies in the
+ * south-west corner: smaller and richer, and blind (nothing of it shows at the surface), so it is found
+ * with the survey and reached by stripping, a long haul from the plant. The same seed gives the same ground.
  */
 export function makeOre(seed: number): Uint8Array {
-  const rng = makeRng(seed), ore = new Uint8Array(NC * DEPTH);
+  let rng = makeRng(seed);
+  const ore = new Uint8Array(NC * DEPTH);
   const lens = (what: number, d: number, cx: number, cy: number, rx: number, ry: number): void => {
     for (let y = 1; y < NY - 1; y++) for (let x = 1; x < NX - 1; x++) {
       const e = ((x - cx) / rx) ** 2 + ((y - cy) / ry) ** 2 + (rng() - 0.5) * 0.35;
@@ -96,8 +99,21 @@ export function makeOre(seed: number): Uint8Array {
   for (let d = 0; d < DEPTH; d++) lens(ORE, d, cx0 + 0.6 * d, cy0 - 0.3 * d, d === 0 ? 1.6 : 2.4 + 1.3 * d, d === 0 ? 1.3 : 1.9 + 1.0 * d);
   const kx = 15 + Math.floor(rng() * 4), ky = 8 + Math.floor(rng() * 2);
   lens(COAL, 0, kx, ky, 2.3, 1.3); lens(COAL, 1, kx + 0.5, ky, 8, 4.4); lens(COAL, 2, kx + 1.5, ky + 0.3, 9.5, 5);
+  const b = secondBody(seed);
+  rng = makeRng(seed ^ 0x2b0d7); // its own numbers, so the first orebody and the coal stay as they were
+  for (let d = SECOND_TOP; d < DEPTH; d++) { const [rx, ry] = secondSize(d); lens(ORE, d, b.x, b.y, rx, ry); }
   return ore;
 }
+
+/** The bench the second orebody starts at: under this many benches of waste. */
+export const SECOND_TOP = 2;
+/** The middle of the second, buried orebody: in the south-west corner, clear of the first pit and a long haul from the plant. */
+export function secondBody(seed: number): { x: number; y: number } {
+  const rng = makeRng(seed ^ 0x51ed);
+  return { x: 9 + Math.floor(rng() * 3), y: 40 + Math.floor(rng() * 2) };
+}
+/** How far the second orebody reaches east-west and north-south at a depth. */
+const secondSize = (d: number): [number, number] => [2.6 + 0.9 * (d - SECOND_TOP), 1.9 + 0.55 * (d - SECOND_TOP)];
 
 /**
  * How rich every block is. Richness drifts across the map in slow patches and climbs with
@@ -112,6 +128,12 @@ export function makeRich(seed: number): Uint8Array {
       const patch = at(0, 0) * (1 - u) * (1 - v) + at(1, 0) * u * (1 - v) + at(0, 1) * (1 - u) * v + at(1, 1) * u * v;
       rich[cell(x, y) * DEPTH + d] = Math.round(255 * Math.max(0, Math.min(1, 0.08 + 0.11 * d + 0.62 * patch + (rng() - 0.5) * 0.12)));
     }
+  }
+  // the second orebody is the richest ground on the map, richer still with depth
+  const b = secondBody(seed);
+  for (let d = SECOND_TOP; d < DEPTH; d++) {
+    const [rx, ry] = secondSize(d);
+    for (let y = 0; y < NY; y++) for (let x = 0; x < NX; x++) if (((x - b.x) / (rx + 1)) ** 2 + ((y - b.y) / (ry + 1)) ** 2 < 1) rich[cell(x, y) * DEPTH + d] = Math.max(rich[cell(x, y) * DEPTH + d], Math.min(255, 205 + 12 * d));
   }
   return rich;
 }

@@ -12,12 +12,15 @@ import { CONFIG, tune } from './config';
 import { STEP, fmtTime, incomePerMinute } from './game/rules';
 import { clock, install, manual, params, seedFrom } from './hook';
 import { actions, down, hit, mouse, pressed } from './input';
+import { advice, costPerLoad, gradeShipped, margin, opCost, opProfit, revenue, verdict } from './pit/books';
+import type { Results } from './pit/books';
 import { carePerMinute, laidUpNow, setServiceAt } from './pit/care';
 import { dayOf, fmtHour, hourOf } from './pit/clock';
 import { fmtCash, fmtRatio, fmtTonnes } from './pit/format';
 import { pitGuide } from './pit/guide';
+import { loadPit, savePit } from './pit/save';
 import type { PitGuide, PitMark } from './pit/guide';
-import { CONTRACTS, areaCells, areaName, blast, blastCost, buildMill, buyDrill, buyShovel, buyTruck, loadTime, needsDrill, sellDrill, shovelCost, shovelUpkeep, truckCost, truckLoads, truckUpkeep, crusherRate, digKind, gradeAt, gradeFactor, hopperSize, loadRate, loadValue, markDig, markDump, marketFactor, newPit, priceNow, sellShovel, sellTruck, sendTo, setCutoff, yardGrade, showcaseMine, starterMine, stepPit, stripRatio, trainSize, upgrade, upgradeCost, upkeep, whyNotDig, yardSize } from './pit/sim';
+import { contractNow, areaCells, areaName, blast, blastCost, buildMill, buyDrill, buyShovel, buyTruck, loadTime, needsDrill, sellDrill, shovelCost, shovelUpkeep, truckCost, truckLoads, truckUpkeep, crusherRate, digKind, gradeAt, gradeFactor, hopperSize, loadRate, loadValue, markDig, markDump, marketFactor, newPit, priceNow, sellShovel, sellTruck, sendTo, setCutoff, yardGrade, showcaseMine, starterMine, stepPit, stripRatio, trainSize, upgrade, upgradeCost, upkeep, whyNotDig, yardSize } from './pit/sim';
 import type { Drill, Pit, PitCfg, Shovel, Stage, Truck } from './pit/sim';
 import { COAL, DEPTH, NC, NX, NY, ORE, PLANT, blockKind, cell, inGrid, oreBelow, whyNotMine } from './pit/terrain';
 import { H, W, canvas, ctx, hazard, poly, rrect, text, textW } from './screen';
@@ -41,7 +44,7 @@ interface Rect { x: number; y: number; w: number; h: number }
 const inRect = (r: Rect | null, x: number, y: number): boolean => !!r && x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h;
 
 let pit: Pit = newPit(cfg, seedFrom(CONFIG.seed));
-let scene: 'title' | 'play' | 'pause' = 'title';
+let scene: 'title' | 'play' | 'pause' | 'report' = 'title';
 const ui = {
   tool: null as Tool | null,
   box: null as { x0: number; y0: number; x1: number; y1: number; kind: Tool } | null,
@@ -59,10 +62,31 @@ const ui = {
   /** A camera drag in progress: which button, where it began, and the camera then. */
   drag: null as { b: number; x: number; y: number; yaw: number; pitch: number; tx: number; tz: number } | null,
   soundT: 0,
+  /** Seconds of play since the mine was last saved. */
+  saveT: 0,
   /** How hard the view is shaking from a blast, 1 down to 0. */
   shake: 0,
 };
 const say = (m: string): void => { ui.msg = m; ui.msgT = 3; };
+
+// ---- Saving ---------------------------------------------------------------------------------
+/** Where the mine is kept in this browser. Pictures and checks (?demo, ?show, ?nosave) neither read nor write it. */
+const SAVE_KEY = 'ironridge-mining-co.save';
+const savingOn = !params.has('demo') && !params.has('show') && !params.has('nosave');
+/** Whether the last save was kept: a viewer that shuts a page off from the browser's storage cannot keep one. */
+let saveState: 'none' | 'kept' | 'refused' = 'none';
+/** The mine as it was last saved, read once when the game opens, or null. */
+let resume: Pit | null = null;
+function writeSave(): void {
+  if (!savingOn) return;
+  try { localStorage.setItem(SAVE_KEY, savePit(pit)); saveState = 'kept'; } catch { saveState = 'refused'; }
+}
+function readSave(): Pit | null {
+  if (!savingOn) return null;
+  try { const text = localStorage.getItem(SAVE_KEY); return text ? loadPit(text, cfg) : null; } catch { saveState = 'refused'; return null; }
+}
+/** What to tell the player about saving, in a line. */
+const saveNote = (): string => (!savingOn ? '' : saveState === 'refused' ? 'This viewer cannot save: the mine lasts until the page is closed' : 'Your mine is saved in this browser as you play');
 
 
 // ---- Layout ---------------------------------------------------------------------------------
@@ -460,6 +484,8 @@ function updatePlay(dt: number): void {
     for (const e of pit.events) {
       if (e === 'blast') { sfx.blast(); ui.shake = 1; ui.soundT = 0.5; continue; }
       if (e === 'train') { sfx.horn(); continue; }
+      if (e === 'missed') { sfx.nope(); continue; }
+      if (e === 'report') { scene = 'report'; ui.panel = null; ui.tool = null; ui.box = null; writeSave(); sfx.order(); continue; }
       if (e === 'breakdown') {
         const m = laidUpNow(pit).filter(o => o.why === 'repair').sort((a, b) => b.down - a.down)[0];
         if (m) say(`${machineName(m)} has broken down: out for ${Math.ceil(m.down)} s while it is repaired`);
@@ -470,7 +496,10 @@ function updatePlay(dt: number): void {
       ui.soundT = 0.18;
     }
     pit.events.length = 0;
+    if (scene !== 'play') break; // the quarter has closed: the mine stops for the report
   }
+  ui.saveT += dt;
+  if (ui.saveT >= tune.autosave_seconds) { ui.saveT = 0; writeSave(); }
   ui.soundT -= dt;
   if (ui.shake > 0) ui.shake = Math.max(0, ui.shake - dt * 1.1);
   if (ui.msgT > 0) ui.msgT -= dt;
@@ -491,12 +520,12 @@ function outcropCell(): { x: number; y: number; kx: number; ky: number } {
   return outcrop;
 }
 function currentGuide(): PitGuide {
-  const ord = CONTRACTS[pit.order];
+  const job = contractNow(pit, cfg);
   let dig = false, dmp = false, coal = false, depth = 0, hard = false;
   for (let i = 0; i < NC; i++) { if (pit.plan[i]) { if (!hard && (needsDrill(pit, i) || pit.holes[i]) && !whyNotMine(pit, i)) hard = true; const k = blockKind(pit, i); if (k === 'ore') dig = true; else if (k === 'coal') coal = true; } if (pit.dump[i]) dmp = true; if (-pit.h[i] > depth) depth = -pit.h[i]; }
   const moved = pit.moved.ore > 0; // a box that misses the ore does not open the pit
   return pitGuide({
-    order: pit.order, won: pit.won, need: fmtTonnes(cfg[ord.n], cfg.truck_payload_t),
+    order: pit.order, won: pit.won, need: fmtTonnes(job.need, cfg.truck_payload_t),
     digMarked: dig || moved, dumpMarked: dmp || pit.moved.waste > 0, shovels: pit.shovels.length, trucks: pit.trucks.length,
     surveySeen: ui.surveySeen, depth, shovelBusy: pit.shovels.reduce((m, s) => Math.max(m, s.util), 0),
     strip: fmtRatio(stripRatio(pit), pit.moved.ore > 0),
@@ -657,17 +686,15 @@ function drawHUD(t: number): void {
   text('PROFIT / MIN', 200, 15, 13, '#b9a98f', 'left', true);
   text(`${net >= 0 ? '+' : ''}${fmtCash(net)}`, 200, 35, 22, net >= 0 ? '#7ef08a' : '#ff8a6a', 'left', true);
   text(`in ${fmtCash(inc)} · running costs ${fmtCash(cst)}`, 320, 36, 14, '#d9ccb6', 'left');
-  const ord = CONTRACTS[pit.order], ox = 590;
-  if (!pit.won) {
-    const need = cfg[ord.n];
-    text(`CONTRACT ${pit.order + 1} OF ${CONTRACTS.length}`, ox, 15, 13, '#b9a98f', 'left', true);
-    text(`Ship ${fmtTonnes(need, cfg.truck_payload_t)} of ${ord.kind}`, ox, 35, 18, '#fff', 'left', true);
-    const bx = ox + 215, bw = 210;
-    rrect(bx, 27, bw, 16, 3, '#2d241c', '#0d0a07');
-    rrect(bx + 2, 29, Math.max(0, (bw - 4) * Math.min(1, pit.prog / need)), 12, 2, ord.kind === 'steel' ? '#b9c0c6' : '#e0b21c');
-    text(`${fmtTonnes(pit.prog, cfg.truck_payload_t)}`, bx + bw / 2, 35, 13, '#fff', 'center', true);
-    text(`bonus ${fmtCash(cfg[ord.r])}`, bx + bw + 10, 35, 14, '#7ef08a', 'left');
-  } else text('ALL CONTRACTS FILLED', ox, 30, 18, '#7ef08a', 'left', true);
+  // the contract, or the ship at the port and how long before it sails
+  const job = contractNow(pit, cfg), ox = 590, left = job.due === null ? Infinity : Math.max(0, job.due - pit.t);
+  text(job.due === null ? job.title : `${job.title.toUpperCase()} · sails in ${fmtTime(left)}`, ox, 15, 13, left < 60 ? '#ff9a7a' : '#b9a98f', 'left', true);
+  text(`Ship ${fmtTonnes(job.need, cfg.truck_payload_t)} of ${job.kind}`, ox, 35, 18, '#fff', 'left', true);
+  const cbx = ox + 215, cbw = 210;
+  rrect(cbx, 27, cbw, 16, 3, '#2d241c', '#0d0a07');
+  rrect(cbx + 2, 29, Math.max(0, (cbw - 4) * Math.min(1, pit.prog / job.need)), 12, 2, job.kind === 'steel' ? '#b9c0c6' : '#e0b21c');
+  text(`${fmtTonnes(pit.prog, cfg.truck_payload_t)}`, cbx + cbw / 2, 35, 13, '#fff', 'center', true);
+  text(`bonus ${fmtCash(job.reward)}`, cbx + cbw + 10, 35, 14, '#7ef08a', 'left');
   text(`Day ${dayOf(pit.t, tune)} · ${fmtHour(hourNow())}`, W - 16, 15, 13, '#b9a98f', 'right', true);
   text(`speed ×${ui.speed} [F]`, W - 16, 36, 14, ui.speed > 1 ? '#f2c21b' : '#c9d1d9', 'right', ui.speed > 1);
 
@@ -683,7 +710,7 @@ function drawHUD(t: number): void {
     ['FLEET', `${pit.shovels.length} shovel${pit.shovels.length === 1 ? '' : 's'} · ${pit.trucks.length} truck${pit.trucks.length === 1 ? '' : 's'}${queuing ? ` (${queuing} queuing)` : ''}`],
   ];
   const out = laidUpNow(pit).length;
-  board.push(['WORKSHOP', `${out ? `${out} down` : 'all fit'} · service at ${pc(pit.serviceAt)} wear`]);
+  board.push(['WORKSHOP', `${out ? `${out} down` : 'all fit'} · service at ${pc(pit.serviceAt)}`]);
   if (pit.drills.length || pit.holeN) board.push(['DRILL & BLAST', `${pit.drills.length} rig${pit.drills.length === 1 ? '' : 's'} · ${pit.holeN} drilled${pit.autoBlast ? ' · auto' : ''}`]);
   if (pit.mill) board.splice(5, 0, ['COAL MINED', fmtTonnes(pit.moved.coal, cfg.truck_payload_t)], ['STEEL', `${fmtTonnes(pit.made, cfg.truck_payload_t)} made · ${pit.millOn ? 'mill running' : 'mill stopped'}`]);
   const bw = BOARD_W, bx = W - bw - 12, by = BAR_H + 12;
@@ -696,8 +723,9 @@ function drawHUD(t: number): void {
   if (pit.banner) {
     const a = Math.min(1, pit.banner.t), y = BAR_H + 150;
     ctx.globalAlpha = a;
-    rrect(mid - 240, y, 480, 66, 6, 'rgba(20,40,22,0.93)', '#7ef08a', 2);
-    text(pit.banner.title, mid, y + 22, 24, '#7ef08a', 'center', true);
+    const tone = pit.banner.bad ? '#ff8a6a' : '#7ef08a'; // bad news is not dressed as good
+    rrect(mid - 240, y, 480, 66, 6, pit.banner.bad ? 'rgba(46,22,16,0.93)' : 'rgba(20,40,22,0.93)', tone, 2);
+    text(pit.banner.title, mid, y + 22, 24, tone, 'center', true);
     text(pit.banner.sub, mid, y + 50, 16, '#f6ecd8', 'center');
     ctx.globalAlpha = 1;
   }
@@ -754,9 +782,11 @@ function titleScene(): void {
   const o = outcropCell();
   Object.assign(view.cam, { tx: (o.x + 9 - NX / 2) * CELL, tz: (o.y - 3 - NY / 2) * CELL, yaw: -1.05, pitch: 0.3, dist: 96 });
 }
-function start(): void {
-  pit = newPit(cfg, seedFrom(CONFIG.seed));
-  ui.tool = null; ui.box = null; ui.survey = false; ui.surveySeen = false; ui.careSeen = false; ui.speed = 1; ui.msgT = 0; ui.drag = null; ui.panel = null; ui.sel = -1;
+/** Opens a mine: the saved one when it is given, a new one otherwise. */
+function start(saved: Pit | null = null): void {
+  pit = saved ?? newPit(cfg, seedFrom(CONFIG.seed));
+  ui.saveT = 0; resume = null;
+  ui.tool = null; ui.box = null; ui.survey = false; ui.surveySeen = !!saved; ui.careSeen = !!saved; ui.speed = 1; ui.msgT = 0; ui.drag = null; ui.panel = null; ui.sel = -1; // a mine carried on has been through these lessons
   actions.length = 0;
   // the opening view: from the south, the ore on the left and the plant on the right
   const o = outcropCell();
@@ -768,11 +798,11 @@ function start(): void {
   // ?cam=x,y,turn,tilt,distance (x and y in cells): a set view, for pictures and checks
   const at = (params.get('cam') ?? '').split(',').map(Number);
   if (at.length === 5 && at.every(Number.isFinite)) Object.assign(view.cam, { tx: (at[0] - NX / 2) * CELL, tz: (at[1] - NY / 2) * CELL, yaw: at[2], pitch: at[3], dist: at[4] });
-  scene = 'play';
+  scene = pit.report ? 'report' : 'play';
 }
 /** How loud the site's hum should be, 0 to 1: more machines at work is louder, and so is a closer view. Quiet when paused. */
 function humLevel(): number {
-  if (scene === 'pause') return 0;
+  if (scene === 'pause' || scene === 'report') return 0;
   const busy = pit.trucks.filter(o => o.path.length > 0).length + 2 * pit.shovels.filter(o => o.st === 'loading').length + 2 * pit.drills.filter(o => o.st === 'drilling').length;
   return Math.min(1, 0.15 + busy / 14) * Math.max(0.3, Math.min(1, 1.3 - view.cam.dist / 200)) * (scene === 'title' ? 0.5 : 1);
 }
@@ -782,12 +812,17 @@ function step(): void {
   if (pressed('Digit0')) say(view.quality(!view.quality()) ? 'Graphics: fine (soft shadows and glow)' : 'Graphics: fast');
   if (scene === 'title') {
     view.cam.yaw += STEP * 0.035;
-    stepPit(pit, cfg, STEP); pit.events.length = 0; // the mine behind the title keeps working
+    stepPit(pit, cfg, STEP); pit.events.length = 0; pit.report = null; // the mine behind the title keeps working
+    const fresh = pressed('KeyN') && !!resume;
     let go = pressed('Enter') || pressed('Space');
     while (actions.length) { const a = actions.shift()!; if (a.t === 'down') go = true; }
-    if (go) start();
+    if (fresh) start(); else if (go) start(resume);
   } else if (scene === 'play') {
-    if (pressed('Space') || pressed('KeyP')) scene = 'pause'; else updatePlay(STEP);
+    if (pressed('Space') || pressed('KeyP')) { scene = 'pause'; writeSave(); } else updatePlay(STEP);
+  } else if (scene === 'report') { // the quarter's results: the mine waits until they have been read
+    let go = pressed('Enter') || pressed('Space');
+    while (actions.length) { const a = actions.shift()!; if (a.t === 'down') go = true; }
+    if (go) { pit.report = null; scene = 'play'; writeSave(); }
   } else {
     while (actions.length) handleAction(actions.shift()!); // the view still turns while paused
     if (pressed('Space') || pressed('KeyP') || pressed('Enter')) scene = 'play';
@@ -823,17 +858,73 @@ function drawFrame(): void {
     hazard(0, 150, W, 6);
     text(TITLE, W / 2, 96, 62, '#f2c21b', 'center', true);
     text('Run an open-pit iron ore mine: strip the waste, dig the ore, haul it, crush it, rail it. Then make steel.', W / 2, 190, 20, '#f6ecd8', 'center');
-    text(`Click or press Enter to start`, W / 2, H - 150 + Math.sin(t * 3) * 3, 24, '#ffffff', 'center', true);
+    if (resume) {
+      text(`Click or press Enter to carry on with your mine`, W / 2, H - 172 + Math.sin(t * 3) * 3, 24, '#ffffff', 'center', true);
+      text(`Day ${dayOf(resume.t, tune)} · ${fmtCash(resume.money)} in the bank · N: start a new mine instead`, W / 2, H - 140, 16, '#7ef08a', 'center', true);
+    } else text(`Click or press Enter to start`, W / 2, H - 150 + Math.sin(t * 3) * 3, 24, '#ffffff', 'center', true);
     ['Mark ground to dig and ground for waste · buy shovels and haul trucks · drill and blast the hard rock · upgrade the plant · make steel',
       'Drag: move the view · right-drag or Q/E: turn · wheel: zoom · G: survey the orebody · F: speed · Space: pause · 0: graphics fine/fast'].forEach((l, n) => text(l, W / 2, H - 96 + n * 26, 15, '#d9ccb6', 'center'));
     return;
   }
   drawHUD(t);
+  if (scene === 'report') drawReport();
   if (scene === 'pause') {
     ctx.fillStyle = 'rgba(10,8,6,0.45)'; ctx.fillRect(0, BAR_H, W, TB_Y - BAR_H);
     text('PAUSED', W / 2, H / 2 - 20, 54, '#f2c21b', 'center', true);
     text('Space to carry on · you can still turn the view', W / 2, H / 2 + 30, 18, '#f6ecd8', 'center');
+    text(saveNote(), W / 2, H / 2 + 60, 14, saveState === 'refused' ? '#ffb38f' : '#a9c4ac', 'center');
   }
+}
+/** A figure that is better when it is higher (or lower): an arrow for how it moved since last quarter. */
+function moved(now: number, was: number | null, higherIsBetter: boolean): { mark: string; colour: string } {
+  if (was === null || Math.abs(now - was) < 1e-9) return { mark: '', colour: '#b9a98f' };
+  return { mark: now > was ? '▲' : '▼', colour: (now > was) === higherIsBetter ? '#7ef08a' : '#ff9a7a' };
+}
+/** The quarterly results, over the stopped mine: what was earned and spent, against the quarter before. */
+function drawReport(): void {
+  const rep = pit.report;
+  if (!rep) return;
+  const r = rep.now, was = rep.prev, t = (loads: number): string => fmtTonnes(loads, cfg.truck_payload_t), days = cfg.quarter_days;
+  const perT = (x: Results): number => costPerLoad(x, cfg) / cfg.truck_payload_t, strip = (x: Results): string => fmtRatio(x.dug > 0 ? x.waste / x.dug : 0, x.dug > 0);
+  // label, this quarter, last quarter, whether higher is better (null: no arrow), and whether the row is a sub-line or a total
+  const rows: [string, string, string, number | null, number | null, boolean | null, 'sub' | 'total' | ''][] = [
+    ['Revenue', fmtCash(revenue(r)), was ? fmtCash(revenue(was)) : '', revenue(r), was ? revenue(was) : null, true, ''],
+    ['of which bonuses', fmtCash(r.bonuses), was ? fmtCash(was.bonuses) : '', null, null, null, 'sub'],
+    ['Operating cost', fmtCash(opCost(r)), was ? fmtCash(opCost(was)) : '', opCost(r), was ? opCost(was) : null, false, ''],
+    ['running the plant and fleet', fmtCash(r.running), was ? fmtCash(was.running) : '', null, null, null, 'sub'],
+    ['fuel, services and repairs', fmtCash(r.care), was ? fmtCash(was.care) : '', null, null, null, 'sub'],
+    ['blasting', fmtCash(r.blasting), was ? fmtCash(was.blasting) : '', null, null, null, 'sub'],
+    ['Operating profit', `${fmtCash(opProfit(r))} (${pc(margin(r))} margin)`, was ? `${fmtCash(opProfit(was))} (${pc(margin(was))})` : '', opProfit(r), was ? opProfit(was) : null, true, 'total'],
+    ['Spent on machines and plant', fmtCash(r.capital), was ? fmtCash(was.capital) : '', null, null, null, ''],
+    ['Ore shipped', r.ore > 0 ? `${t(r.ore)} at ${gradeShipped(r).toFixed(1)}% Fe` : t(0), was ? t(was.ore) : '', r.ore, was ? was.ore : null, true, ''],
+    ['Steel shipped', t(r.steel), was ? t(was.steel) : '', r.steel, was ? was.steel : null, true, ''],
+    ['Cost per tonne shipped', `$${perT(r).toFixed(2)}`, was ? `$${perT(was).toFixed(2)}` : '', perT(r), was && perT(was) > 0 ? perT(was) : null, false, ''],
+    ['Strip ratio (waste to ore and coal)', strip(r), was ? strip(was) : '', null, null, null, ''],
+    ['Breakdowns', `${r.breakdowns}`, was ? `${was.breakdowns}` : '', r.breakdowns, was ? was.breakdowns : null, false, ''],
+  ];
+  if (pit.ship || r.filled + r.missed > 0) rows.push(['Ships loaded · sailed short', `${r.filled} · ${r.missed}`, was ? `${was.filled} · ${was.missed}` : '', null, null, null, '']);
+  const w = 760, rowH = 24, h = 150 + rows.length * rowH, x = (W - w) / 2, y = Math.max(BAR_H + 8, (H - h) / 2 - 10), c1 = x + w - 250, c2 = x + w - 30;
+  ctx.fillStyle = 'rgba(10,8,6,0.55)'; ctx.fillRect(0, BAR_H, W, TB_Y - BAR_H);
+  rrect(x, y, w, h, 8, 'rgba(18,14,10,0.97)', '#f2c21b', 2);
+  hazard(x + 2, y + 2, w - 4, 5);
+  text(`QUARTER ${r.quarter} RESULTS`, x + 24, y + 32, 24, '#f2c21b', 'left', true);
+  text(`days ${(r.quarter - 1) * days + 1} to ${r.quarter * days}`, x + 24, y + 58, 14, '#b9a98f', 'left');
+  const good = margin(r) >= cfg.report_sound_margin;
+  text(verdict(r, cfg), x + w - 24, y + 34, 22, good ? '#7ef08a' : margin(r) >= 0 && revenue(r) > 0 ? '#f2c21b' : '#ff8a6a', 'right', true);
+  text('THIS QUARTER', c1, y + 82, 12, '#b9a98f', 'right', true); text('LAST QUARTER', c2, y + 82, 12, '#b9a98f', 'right', true);
+  rows.forEach(([label, now, before, a, b, up, style], n) => {
+    const ry = y + 104 + n * rowH, sub = style === 'sub', total = style === 'total';
+    if (total) { ctx.fillStyle = 'rgba(126,240,138,0.10)'; ctx.fillRect(x + 14, ry - rowH / 2, w - 28, rowH); }
+    text(label, x + (sub ? 44 : 24), ry, sub ? 13 : 15, sub ? '#a99c86' : '#f6ecd8', 'left', total);
+    text(now, c1, ry, sub ? 13 : 15, sub ? '#cfc3ad' : total ? (opProfit(r) >= 0 ? '#7ef08a' : '#ff8a6a') : '#ffffff', 'right', !sub);
+    if (a !== null && up !== null) { const m = moved(a, b, up); if (m.mark) text(m.mark, c1 + 16, ry, 12, m.colour, 'left'); }
+    text(before || (n === 0 ? 'first quarter' : ''), c2, ry, sub ? 13 : 14, '#a99c86', 'right');
+  });
+  const fy = y + 104 + rows.length * rowH;
+  ctx.fillStyle = '#3a3026'; ctx.fillRect(x + 14, fy - 6, w - 28, 1);
+  text(advice(r), x + 24, fy + 14, 15, '#ffd9a8', 'left', true);
+  text(saveNote(), x + 24, fy + 34, 12, '#a99c86', 'left');
+  text('Enter or click to carry on', x + w - 24, fy + 24, 16, '#ffffff', 'right', true);
 }
 let last = 0, acc = 0, slow = 0, frames = 0;
 function tick(): void {
@@ -858,7 +949,7 @@ install({
   },
 });
 
-if (params.get('scene') === 'play' || params.get('demo') || params.get('show')) start(); else titleScene();
+if (params.get('scene') === 'play' || params.get('demo') || params.get('show')) start(); else { resume = readSave(); titleScene(); }
 last = clock.now();
 drawFrame();
 if (!manual) requestAnimationFrame(frame);

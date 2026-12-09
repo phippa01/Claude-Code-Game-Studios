@@ -120,9 +120,11 @@ describe('the pit guide', () => {
     expect(mining.why.join(' ')).toContain('5 times');
   });
 
-  it('ends on the last job with no steps left when every contract is filled', () => {
+  it('ends on the last job with no steps left when every contract is filled, and turns to the ships', () => {
     const g = pitGuide(fresh({ order: 2, won: true }));
 
+    expect(g.title).toBe('LOAD THE SHIPS');
+    expect(g.then).toContain(NEED);
     expect(g.job).toBe(PIT_JOBS);
     expect(g.steps).toEqual([]);
     expect(g.tool).toBeNull();

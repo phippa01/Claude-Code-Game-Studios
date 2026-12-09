@@ -11,6 +11,8 @@ import {
   COAL, DEPTH, DX4, DY4, NC, NX, ORE, PLANT, blockKind, canDrive, cell, driveField, inGrid, makeGround, makeRng, moveTime, pathFrom,
   oreBelow, whyNotDump, whyNotMine,
 } from './terrain';
+import { closeQuarter, newBooks, quarterSeconds, tally } from './books';
+import type { Books, Report, Results, Tally } from './books';
 import { careFactor, charge, fresh, laidUp, runDry, serviceHere, wantsShop, work } from './care';
 import type { Condition } from './care';
 import type { Field, Ground, GroundCfg, Kind } from './terrain';
@@ -23,6 +25,16 @@ export interface PitCfg extends GroundCfg {
   cost_shovel: number;
   cost_haul_truck: number;
   cost_big_shovel: number;
+  ship_loads: number;
+  ship_growth: number;
+  ship_growth_ships: number;
+  ship_time: number;
+  ship_bonus_share: number;
+  ship_steel_share: number;
+  quarter_days: number;
+  day_seconds: number;
+  report_strong_margin: number;
+  report_sound_margin: number;
   cost_big_truck: number;
   upkeep_big_shovel: number;
   upkeep_big_truck: number;
@@ -304,11 +316,22 @@ export interface Pit extends Ground {
   moved: { ore: number; coal: number; waste: number };
   shipped: number;
   steelShipped: number;
-  /** The contract being filled, loads shipped towards it, and whether all are done. */
+  /** The contract being filled, loads shipped towards it (or towards the ship), and whether the four contracts are done. */
   order: number;
   prog: number;
   won: boolean;
-  banner: { t: number; title: string; sub: string } | null;
+  /** Once the contracts are done, the ship being loaded; and how many were loaded in time and how many sailed short. */
+  ship: Ship | null;
+  shipsFilled: number;
+  shipsMissed: number;
+  /** The mine's books since it opened. */
+  books: Books;
+  /** The quarter being worked (from 1), the books as they stood when it began, the last quarter's results, and a report waiting to be read. */
+  quarter: number;
+  mark: Tally;
+  lastQuarter: Results | null;
+  report: Report | null;
+  banner: { t: number; title: string; sub: string; bad?: boolean } | null;
   /** What happened this step, for sound: 'load', 'tip', 'cash', 'order', 'blast', 'drill', 'train', 'breakdown'. */
   events: string[];
   /** How worn a machine may get (0 to 1) before it is serviced: the player's setting. */
@@ -323,6 +346,18 @@ export interface Pit extends Ground {
   out: number[];
 }
 
+/** A ship at the port: what it wants, the bonus for loading it, and when it sails. */
+export interface Ship {
+  n: number;
+  name: string;
+  kind: 'ore' | 'steel';
+  /** Loads it wants. */
+  need: number;
+  reward: number;
+  /** The mine time it sails at, loaded or not. */
+  due: number;
+}
+
 /** The contracts: what to ship, and the config keys for how much and the bonus. */
 export const CONTRACTS: { kind: 'ore' | 'steel'; n: keyof PitCfg; r: keyof PitCfg }[] = [
   { kind: 'ore', n: 'contract1_loads', r: 'contract1_reward' },
@@ -331,11 +366,32 @@ export const CONTRACTS: { kind: 'ore' | 'steel'; n: keyof PitCfg; r: keyof PitCf
   { kind: 'steel', n: 'contract4_loads', r: 'contract4_reward' },
 ];
 
+/** The ships that call, in turn. */
+const SHIPS = ['MV Iron Wren', 'MV Hematite Bay', 'MV Southern Lode', 'MV Red Range', 'MV Ore Pioneer', 'MV Banded Iron', 'MV Steel Horizon', 'MV Spinifex', 'MV Magnetite Sun', 'MV Ridge Runner', 'MV Long Haul', 'MV Gorge Light'];
+
+/**
+ * The next ship to call. Each wants more than the last, up to a limit, in the same time, so
+ * the mine has to grow to keep loading them. Every third wants steel, once there is a mill.
+ */
+function nextShip(p: Pit, c: PitCfg): Ship {
+  const n = p.shipsFilled + p.shipsMissed + 1, kind = p.mill && n % 3 === 0 ? 'steel' : 'ore';
+  const ore = Math.round(c.ship_loads * c.ship_growth ** Math.min(n - 1, c.ship_growth_ships) / 5) * 5, need = kind === 'steel' ? Math.max(1, Math.round(ore * c.ship_steel_share)) : ore;
+  const name = SHIPS[((Math.floor(p.seed) + n) % SHIPS.length + SHIPS.length) % SHIPS.length];
+  return { n, name, kind, need, reward: Math.round(need * loadValue(c, kind) * c.ship_bonus_share / 1000) * 1000, due: p.t + c.ship_time };
+}
+
+/** What the mine is shipping towards now: one of the four contracts, then ship after ship. */
+export function contractNow(p: Pit, c: PitCfg): { title: string; kind: 'ore' | 'steel'; need: number; reward: number; due: number | null } {
+  if (p.ship) return { title: `SHIP ${p.ship.n} · ${p.ship.name}`, kind: p.ship.kind, need: p.ship.need, reward: p.ship.reward, due: p.ship.due };
+  const ord = CONTRACTS[p.order];
+  return { title: `CONTRACT ${p.order + 1} OF ${CONTRACTS.length}`, kind: ord.kind, need: c[ord.n], reward: c[ord.r], due: null };
+}
+
 const TIP = cell(PLANT.tip.x, PLANT.tip.y), COAL_TIP = cell(PLANT.coalTip.x, PLANT.coalTip.y), YARD = cell(PLANT.yard.x, PLANT.yard.y);
 
 /** A new mine: untouched ground, no machines, the plant waiting. */
 export function newPit(c: PitCfg, seed: number): Pit {
-  return {
+  const p: Pit = {
     ...makeGround(seed), seed, t: 0, money: c.pit_start_money, earned: 0, inc: new Array(60).fill(0), sec: 0,
     plan: new Uint8Array(NC), dump: new Uint8Array(NC), left: new Uint8Array(NC), fill: new Uint8Array(NC),
     traffic: new Uint16Array(NC), ramps: new Set(), ver: 1, shovels: [], trucks: [], drills: [], nextId: 1,
@@ -346,7 +402,10 @@ export function newPit(c: PitCfg, seed: number): Pit {
     train: { st: 'away', t: 0, load: 0, steel: 0, acc: 0, wait: 0 },
     moved: { ore: 0, coal: 0, waste: 0 }, shipped: 0, steelShipped: 0, order: 0, prog: 0, won: false, banner: null, events: [],
     serviceAt: c.service_at, breakdowns: 0, services: 0, shopQueue: [], spent: { fuel: 0, service: 0, repair: 0 }, out: new Array(60).fill(0),
+    ship: null, shipsFilled: 0, shipsMissed: 0, books: newBooks(), quarter: 1, mark: null as unknown as Tally, lastQuarter: null, report: null,
   };
+  p.mark = tally(p);
+  return p;
 }
 
 // ---- What the player does ------------------------------------------------------------------
@@ -385,7 +444,7 @@ export const loadTime = (c: PitCfg, big: boolean): number => c.shovel_load_time 
 /** Buys a shovel, a large one if asked, delivered to the yard. Returns why not, or ''. */
 export function buyShovel(p: Pit, c: PitCfg, big = false): string {
   if (p.money < shovelCost(c, big)) return `Not enough cash for a ${big ? 'large ' : ''}shovel`;
-  p.money -= shovelCost(c, big);
+  p.money -= shovelCost(c, big); p.books.capital += shovelCost(c, big);
   p.shovels.push({ id: p.nextId++, x: PLANT.yard.x, y: PLANT.yard.y, s: 0, path: [], tgt: -1, stand: -1, pit: -1, home: -1, st: 'idle', t: 0, util: 0, queue: [], note: '', ang: Math.PI, big, ...fresh() });
   return '';
 }
@@ -393,7 +452,7 @@ export function buyShovel(p: Pit, c: PitCfg, big = false): string {
 /** Buys a haul truck, a large one if asked, delivered to the yard. Returns why not, or ''. */
 export function buyTruck(p: Pit, c: PitCfg, big = false): string {
   if (p.money < truckCost(c, big)) return `Not enough cash for a ${big ? 'large ' : ''}haul truck`;
-  p.money -= truckCost(c, big);
+  p.money -= truckCost(c, big); p.books.capital += truckCost(c, big);
   p.trucks.push({ id: p.nextId++, x: PLANT.yard.x, y: PLANT.yard.y, s: 0, path: [], st: 'idle', load: null, n: 0, big, fe: 0, home: -1, tgt: -1, t: 0, wait: 0, tip: 0, note: '', ang: Math.PI, fuel: 1, ...fresh() });
   return '';
 }
@@ -401,7 +460,7 @@ export function buyTruck(p: Pit, c: PitCfg, big = false): string {
 /** Buys a drill rig, delivered to the yard. Returns why not, or ''. */
 export function buyDrill(p: Pit, c: PitCfg): string {
   if (p.money < c.cost_drill_rig) return 'Not enough cash for a drill rig';
-  p.money -= c.cost_drill_rig;
+  p.money -= c.cost_drill_rig; p.books.capital += c.cost_drill_rig;
   p.drills.push({ id: p.nextId++, x: PLANT.yard.x, y: PLANT.yard.y, s: 0, path: [], tgt: -1, home: -1, st: 'idle', t: 0, note: '', ang: Math.PI, ...fresh() });
   return '';
 }
@@ -436,7 +495,7 @@ export function upgrade(p: Pit, c: PitCfg, stage: Stage): string {
   const cost = upgradeCost(p, c, stage);
   if (cost === Infinity) return 'Already at its biggest';
   if (p.money < cost) return 'Not enough cash for that upgrade';
-  p.money -= cost; p.lvl[stage]++;
+  p.money -= cost; p.books.capital += cost; p.lvl[stage]++;
   return '';
 }
 
@@ -444,7 +503,7 @@ export function upgrade(p: Pit, c: PitCfg, stage: Stage): string {
 export function buildMill(p: Pit, c: PitCfg): string {
   if (p.mill) return 'The steel mill is already built';
   if (p.money < c.cost_steel_mill) return 'Not enough cash for the steel mill';
-  p.money -= c.cost_steel_mill; p.mill = true; p.coalCall = true;
+  p.money -= c.cost_steel_mill; p.books.capital += c.cost_steel_mill; p.mill = true; p.coalCall = true;
   return '';
 }
 
@@ -474,7 +533,7 @@ export function blast(p: Pit, c: PitCfg): string {
   if (!p.holeN) return p.drills.length ? 'Nothing drilled yet: the drill rig is still at work' : 'Nothing to blast: buy a DRILL RIG in FLEET [6]';
   const cost = blastCost(p, c), cells: number[] = [];
   for (let i = 0; i < NC; i++) if (p.holes[i]) { p.holes[i] = 0; p.loose[i] = 2; cells.push(i); }
-  p.money -= cost; p.holeN = 0; p.blasts++; p.clear = c.blast_clear_time; p.shot = { t: p.t, cells }; p.ver++;
+  p.money -= cost; p.books.blasting += cost; p.holeN = 0; p.blasts++; p.clear = c.blast_clear_time; p.shot = { t: p.t, cells }; p.ver++;
   p.events.push('blast');
   return '';
 }
@@ -564,7 +623,7 @@ export function sellTruck(p: Pit, c: PitCfg, big?: boolean): string {
   const tr = p.trucks[k];
   leaveQueues(p, tr.id);
   p.trucks.splice(k, 1);
-  p.money += truckCost(c, tr.big) * c.sell_back;
+  p.money += truckCost(c, tr.big) * c.sell_back; p.books.capital -= truckCost(c, tr.big) * c.sell_back;
   return '';
 }
 
@@ -574,7 +633,7 @@ export function sellShovel(p: Pit, c: PitCfg, big?: boolean): string {
   while (k >= 0 && big !== undefined && p.shovels[k].big !== big) k--;
   if (k < 0) return `No ${big ? 'large ' : ''}shovel to sell`;
   const [sh] = p.shovels.splice(k, 1);
-  p.money += shovelCost(c, sh.big) * c.sell_back;
+  p.money += shovelCost(c, sh.big) * c.sell_back; p.books.capital -= shovelCost(c, sh.big) * c.sell_back;
   return '';
 }
 
@@ -582,7 +641,7 @@ export function sellShovel(p: Pit, c: PitCfg, big?: boolean): string {
 export function sellDrill(p: Pit, c: PitCfg): string {
   const dr = p.drills.pop();
   if (!dr) return 'No drill rig to sell';
-  p.money += c.cost_drill_rig * c.sell_back;
+  p.money += c.cost_drill_rig * c.sell_back; p.books.capital -= c.cost_drill_rig * c.sell_back;
   return '';
 }
 
@@ -1019,20 +1078,22 @@ function stepTruck(p: Pit, c: PitCfg, tr: Truck, dt: number): void {
 
 function sellLoad(p: Pit, c: PitCfg, kind: 'ore' | 'steel', fe = 0): void {
   const v = c.truck_payload_t * priceNow(p, c, kind) * (kind === 'ore' ? gradeFactor(c, fe) : 1);
-  p.money += v; p.earned += v; p.inc[p.sec % 60] += v;
+  p.money += v; p.earned += v; p.books.sales += v; p.inc[p.sec % 60] += v;
   if (kind === 'steel') p.steelShipped++; else { p.shipped++; p.shippedFe += fe; }
   p.events.push('cash');
-  const ord = CONTRACTS[p.order];
+  const job = contractNow(p, c);
   // on an ore contract, steel counts as the ore that went into it: the mill must not stall the contract
-  const counts = ord.kind === kind ? 1 : kind === 'steel' ? c.steel_ore_loads : 0;
-  if (p.won || !counts) return;
+  const counts = job.kind === kind ? 1 : kind === 'steel' ? c.steel_ore_loads : 0;
+  if (!counts) return;
   p.prog += counts;
-  if (p.prog >= c[ord.n]) {
-    p.money += c[ord.r]; p.earned += c[ord.r];
-    p.banner = { t: 6, title: `CONTRACT ${p.order + 1} FILLED`, sub: `Bonus paid: $${Math.round(c[ord.r]).toLocaleString('en-US')}` };
-    p.events.push('order');
-    if (p.order >= CONTRACTS.length - 1) p.won = true; else { p.order++; p.prog = 0; }
-  }
+  if (p.prog < job.need) return;
+  p.money += job.reward; p.earned += job.reward; p.books.bonuses += job.reward;
+  const paid = `Bonus paid: $${Math.round(job.reward).toLocaleString('en-US')}`;
+  if (p.ship) { p.banner = { t: 6, title: `${p.ship.name.toUpperCase()} LOADED`, sub: paid }; p.shipsFilled++; }
+  else { p.banner = { t: 6, title: `CONTRACT ${p.order + 1} FILLED`, sub: paid }; if (p.order >= CONTRACTS.length - 1) p.won = true; else p.order++; }
+  p.prog = 0;
+  if (p.won) p.ship = nextShip(p, c); // the contracts are done: from here it is ship after ship
+  p.events.push('order');
 }
 
 function stepPlant(p: Pit, c: PitCfg, dt: number): void {
@@ -1079,7 +1140,8 @@ export function stepPit(p: Pit, c: PitCfg, dt: number): void {
   p.t += dt;
   const sec = Math.floor(p.t);
   if (sec !== p.sec) { p.sec = sec; p.inc[sec % 60] = 0; p.out[sec % 60] = 0; }
-  p.money -= upkeep(p, c) * dt;
+  const run = upkeep(p, c) * dt;
+  p.money -= run; p.books.running += run;
   for (const sh of p.shovels) stepShovel(p, c, sh, dt);
   for (const dr of p.drills) stepDrill(p, c, dr, dt);
   if (p.clear > 0) p.clear = Math.max(0, p.clear - dt);
@@ -1092,6 +1154,12 @@ export function stepPit(p: Pit, c: PitCfg, dt: number): void {
   for (const tr of p.trucks) stepTruck(p, c, tr, dt);
   stepPlant(p, c, dt);
   if (p.banner) { p.banner.t -= dt; if (p.banner.t <= 0) p.banner = null; }
+  if (p.ship && p.t >= p.ship.due) { // the ship sails with what it has: no bonus, and the next one is due
+    const short = (p.ship.need - p.prog) * c.truck_payload_t;
+    p.banner = { t: 6, title: `${p.ship.name.toUpperCase()} SAILED SHORT`, sub: `${short.toLocaleString('en-US')} t short: no bonus`, bad: true };
+    p.shipsMissed++; p.prog = 0; p.ship = nextShip(p, c); p.events.push('missed');
+  }
+  if (p.t >= p.quarter * quarterSeconds(c)) closeQuarter(p);
 }
 
 /** A starter mine for checks and the showcase: a pit marked over the outcrop, a dump, a shovel and trucks. */

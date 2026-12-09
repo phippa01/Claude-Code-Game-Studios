@@ -51,7 +51,7 @@ export function breakdownChance(c: PitCfg, wear: number): number {
 
 /** Pays for care (fuel, a service or a repair) and records it, so it shows in the running costs. */
 export function charge(p: Pit, amount: number, what: keyof Pit['spent']): void {
-  p.money -= amount; p.spent[what] += amount; p.out[p.sec % 60] += amount;
+  p.money -= amount; p.spent[what] += amount; p.books.care += amount; p.out[p.sec % 60] += amount;
 }
 
 /**

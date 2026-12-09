@@ -55,7 +55,6 @@ const step = (text: string, done: boolean, tool: string | null, marks: PitMark[]
 /** The guide card for the mine as it stands. */
 export function pitGuide(f: PitFacts): PitGuide {
   let job: { job: number; title: string; steps: PitGuide['steps']; then: string; thenTool: string | null; why: string[] };
-  const match = ['A shovel waiting for trucks, or trucks queuing at a shovel,', 'is money standing still. Hover a machine to see how busy it is.'];
   if (f.hardWaiting && f.blasts === 0) {
     // whatever the contract, the first hard rock stops the shovels: this card stays until the first blast
     job = {
@@ -76,7 +75,10 @@ export function pitGuide(f: PitFacts): PitGuide {
       why: ['Machines wear as they work. Service them early and they stand in the', 'workshop more; leave it late and they break down, which costs far more.'],
     };
   } else if (f.won) {
-    job = { job: PIT_JOBS, title: 'ALL CONTRACTS FILLED', steps: [], then: 'Keep mining: every train still pays.', thenTool: null, why: match };
+    job = {
+      job: PIT_JOBS, title: 'LOAD THE SHIPS', steps: [], then: `The ship in port wants ${f.need} before it sails: load it for the bonus.`, thenTool: null,
+      why: ['Press G: a second, richer orebody lies buried in the south-west.', 'It is a long haul from the plant, where a 400 t truck earns its price.'],
+    };
   } else if (f.order <= 0) {
     job = {
       job: 1, title: 'OPEN THE PIT',
