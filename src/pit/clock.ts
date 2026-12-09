@@ -10,6 +10,8 @@ export interface ClockCfg {
   day_share: number;
   /** The hour a new mine starts at. */
   day_start_hour: number;
+  /** The hour the mine stays at when day and night are switched off. */
+  daylight_hour: number;
 }
 
 /** When the sun rises and sets. */
@@ -21,6 +23,14 @@ export function hourOf(t: number, c: ClockCfg): number {
   const u = (((t / c.day_seconds + start) % 1) + 1) % 1;
   const h = u < c.day_share ? DAWN + u / c.day_share * (DUSK - DAWN) : DUSK + (u - c.day_share) / (1 - c.day_share) * (24 - DUSK + DAWN);
   return h % 24;
+}
+
+/**
+ * The hour to light the mine by: the turning clock, or, with day and night switched off, the
+ * same daylight hour all the time. The mine's own clock runs on either way, so days still count.
+ */
+export function hourShown(t: number, c: ClockCfg, cycle: boolean): number {
+  return cycle ? hourOf(t, c) : c.daylight_hour;
 }
 
 /** Which day of the mine it is, counting from 1 and turning over at midnight. */

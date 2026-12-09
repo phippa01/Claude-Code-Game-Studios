@@ -334,3 +334,46 @@ test('a mine that was paused is offered on the title when the page is opened aga
 function waitingCost(seconds: number): number {
   return seconds * (config.upkeep_plant.value + config.upkeep_shovel.value);
 }
+
+/** How bright the 3D view is, from 0 (black) to 255 (white), averaged over a small copy of it. */
+function brightness(page: Page): Promise<number> {
+  return page.evaluate(() => {
+    window.game!.step(0, true); // draw now: a WebGL canvas forgets its picture once the page has shown it
+    const view = document.getElementById('view') as HTMLCanvasElement, probe = document.createElement('canvas');
+    probe.width = 64; probe.height = 36;
+    const c = probe.getContext('2d')!;
+    c.drawImage(view, 0, 0, probe.width, probe.height);
+    const d = c.getImageData(0, 0, probe.width, probe.height).data;
+    let sum = 0;
+    for (let i = 0; i < d.length; i += 4) sum += (d[i] + d[i + 1] + d[i + 2]) / 3;
+    return sum / (d.length / 4);
+  });
+}
+
+test('L switches day and night off at night, the mine turns to daylight, and the choice is kept', async ({ page }) => {
+  // From the starting hour to midnight: the rest of the daylight, then half the night.
+  const c = { len: config.day_seconds.value, share: config.day_share.value, start: config.day_start_hour.value };
+  const DAWN = 6, DUSK = 18;
+  const toMidnight = c.len * (c.share * (DUSK - c.start) / (DUSK - DAWN) + (1 - c.share) / 2);
+  test.setTimeout(REOPEN_TIMEOUT_MS);
+  const errors = await open(page, `manual=1&seed=${SEED}&scene=play`);
+  await step(page, Math.round(toMidnight * STEPS_PER_SECOND));
+  const night = await brightness(page);
+
+  await key(page, 'KeyL');
+  const held = await brightness(page);
+  await step(page, 30 * STEPS_PER_SECOND);
+  const later = await brightness(page);
+  await open(page, `manual=1&seed=${SEED}&scene=play`);
+  await step(page, Math.round(toMidnight * STEPS_PER_SECOND));
+  const reopened = await brightness(page);
+  await key(page, 'KeyL'); // back on, so the next test opens on the usual day
+  await step(page, 1, true);
+  const backOn = await brightness(page);
+
+  expect(held).toBeGreaterThan(night * 1.5);
+  expect(Math.abs(later - held)).toBeLessThan(held * 0.1);
+  expect(Math.abs(reopened - held)).toBeLessThan(held * 0.1);
+  expect(backOn).toBeLessThan(held / 1.5);
+  expect(errors).toEqual([]);
+});

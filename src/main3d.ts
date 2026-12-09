@@ -15,7 +15,7 @@ import { actions, down, hit, mouse, pressed } from './input';
 import { advice, costPerLoad, gradeShipped, margin, opCost, opProfit, revenue, verdict } from './pit/books';
 import type { Results } from './pit/books';
 import { carePerMinute, laidUpNow, setServiceAt } from './pit/care';
-import { dayOf, fmtHour, hourOf } from './pit/clock';
+import { dayOf, fmtHour, hourShown } from './pit/clock';
 import { fmtCash, fmtRatio, fmtTonnes } from './pit/format';
 import { pitGuide } from './pit/guide';
 import { loadPit, savePit } from './pit/save';
@@ -32,8 +32,8 @@ const cfg = tune as unknown as PitCfg; // read live, so the tweak panel changes 
 const viewCanvas = document.getElementById('view') as HTMLCanvasElement;
 // ?gfx=low draws without the finishing passes (soft corner shadows, glow): for slow machines
 const view = createView(viewCanvas, params.get('gfx') !== 'low');
-/** The hour of the day at the mine. ?hour=17.5 holds it still, for pictures and checks. */
-const hourNow = (): number => (params.has('hour') ? Number(params.get('hour')) || 0 : hourOf(pit.t, tune));
+/** The hour of the day at the mine, or the daylight hour when day and night are off. ?hour=17.5 holds it still, for pictures and checks. */
+const hourNow = (): number => (params.has('hour') ? Number(params.get('hour')) || 0 : hourShown(pit.t, tune, dayCycle));
 const events: unknown[] = []; // window.game.events
 
 /** How wide the site board at the top right is. */
@@ -85,12 +85,29 @@ function readSave(): Pit | null {
   if (!savingOn) return null;
   try { const text = localStorage.getItem(SAVE_KEY); return text ? loadPit(text, cfg) : null; } catch { saveState = 'refused'; return null; }
 }
+// ---- Settings -------------------------------------------------------------------------------
+/** The player's own choices, kept apart from the mine so that a new mine keeps them. */
+const SETTINGS_KEY = 'ironridge-mining-co.settings';
+/** Whether day turns to night and back. Off, the mine stays in daylight. L, or a click on the clock, switches it. */
+let dayCycle = ((): boolean => {
+  if (!savingOn) return true; // pictures and checks always start with the usual day
+  try { return (JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? '{}') as { dayCycle?: boolean }).dayCycle !== false; } catch { return true; }
+})();
+/** Switches day and night off or on, says so, and remembers the choice in this browser. */
+function toggleDayCycle(): void {
+  dayCycle = !dayCycle;
+  say(dayCycle ? 'Day and night: on · L: keep it daylight' : 'Day and night: off, always daylight · L: turn it back on');
+  if (!savingOn) return;
+  try { localStorage.setItem(SETTINGS_KEY, JSON.stringify({ dayCycle })); } catch { /* a viewer with no storage: the choice lasts until the page closes */ }
+}
 /** What to tell the player about saving, in a line. */
 const saveNote = (): string => (!savingOn ? '' : saveState === 'refused' ? 'This viewer cannot save: the mine lasts until the page is closed' : 'Your mine is saved in this browser as you play');
 
 
 // ---- Layout ---------------------------------------------------------------------------------
 const BAR_H = 56, TB_H = 86, TB_Y = H - TB_H;
+/** The clock at the top right: a click left of W and above this line switches day and night. */
+const CLOCK_X = W - 190, CLOCK_Y = 26;
 const BUTTONS: { k: string; name: string; sub: () => string; note: () => string }[] = [
   { k: 'dig', name: 'Mark Dig', sub: () => 'drag a box', note: () => 'shovels dig it' },
   { k: 'dump', name: 'Waste Dump', sub: () => 'drag a box', note: () => 'trucks tip here' },
@@ -442,7 +459,7 @@ function handleAction(a: Action): void {
   if (a.b === 2) { if (ui.box) ui.box = null; else grab(); return; }
   if (a.b === 1) { grab(); return; }
   if (a.y > TB_Y) { for (const r of buttonRects()) if (inRect(r, a.x, a.y)) press(r.k); return; }
-  if (a.y < BAR_H) return;
+  if (a.y < BAR_H) { if (a.x > CLOCK_X && a.y < CLOCK_Y) toggleDayCycle(); return; } // the clock at the top right
   if (inRect(ui.guideBtn, a.x, a.y)) { ui.guide = !ui.guide; return; }
   if (inRect(ui.guideRect, a.x, a.y)) return;
   if (ui.sel >= 0 && inRect(ui.selRect, a.x, a.y)) { if (inRect(ui.selBtn, a.x, a.y)) sendSelected(-1); return; }
@@ -695,7 +712,7 @@ function drawHUD(t: number): void {
   rrect(cbx + 2, 29, Math.max(0, (cbw - 4) * Math.min(1, pit.prog / job.need)), 12, 2, job.kind === 'steel' ? '#b9c0c6' : '#e0b21c');
   text(`${fmtTonnes(pit.prog, cfg.truck_payload_t)}`, cbx + cbw / 2, 35, 13, '#fff', 'center', true);
   text(`bonus ${fmtCash(job.reward)}`, cbx + cbw + 10, 35, 14, '#7ef08a', 'left');
-  text(`Day ${dayOf(pit.t, tune)} · ${fmtHour(hourNow())}`, W - 16, 15, 13, '#b9a98f', 'right', true);
+  text(`Day ${dayOf(pit.t, tune)} · ${dayCycle ? fmtHour(hourNow()) : 'always day'} [L]`, W - 16, 15, 13, dayCycle ? '#b9a98f' : '#f2c21b', 'right', true);
   text(`speed ×${ui.speed} [F]`, W - 16, 36, 14, ui.speed > 1 ? '#f2c21b' : '#c9d1d9', 'right', ui.speed > 1);
 
   // the site board, top right
@@ -809,6 +826,7 @@ function humLevel(): number {
 function step(): void {
   if (pressed('KeyM')) setMuted(!isMuted());
   setAmbience(humLevel());
+  if (pressed('KeyL')) toggleDayCycle();
   if (pressed('Digit0')) say(view.quality(!view.quality()) ? 'Graphics: fine (soft shadows and glow)' : 'Graphics: fast');
   if (scene === 'title') {
     view.cam.yaw += STEP * 0.035;
@@ -863,7 +881,7 @@ function drawFrame(): void {
       text(`Day ${dayOf(resume.t, tune)} · ${fmtCash(resume.money)} in the bank · N: start a new mine instead`, W / 2, H - 140, 16, '#7ef08a', 'center', true);
     } else text(`Click or press Enter to start`, W / 2, H - 150 + Math.sin(t * 3) * 3, 24, '#ffffff', 'center', true);
     ['Mark ground to dig and ground for waste · buy shovels and haul trucks · drill and blast the hard rock · upgrade the plant · make steel',
-      'Drag: move the view · right-drag or Q/E: turn · wheel: zoom · G: survey the orebody · F: speed · Space: pause · 0: graphics fine/fast'].forEach((l, n) => text(l, W / 2, H - 96 + n * 26, 15, '#d9ccb6', 'center'));
+      'Drag: move the view · right-drag or Q/E: turn · wheel: zoom · G: survey · F: speed · Space: pause · L: day and night · 0: graphics fine/fast'].forEach((l, n) => text(l, W / 2, H - 96 + n * 26, 15, '#d9ccb6', 'center'));
     return;
   }
   drawHUD(t);

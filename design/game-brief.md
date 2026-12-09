@@ -78,6 +78,7 @@ Minutes 0–3 easy (hand mining, drills). Minutes 3–6 the crusher and trucks a
 - [x] Breakdowns, fuel and maintenance: machines wear as they work and can break down; a breakdown costs about five times a planned service. You set the wear at which machines are serviced in FLEET [6] (Maintenance). Haul trucks burn fuel and fill up at the workshop, two at a time *(you said: do them all — improvement 4)*
 - [x] Equipment choices: two classes of shovel and of haul truck, bought and sold in FLEET [6]. A 400 t truck carries two loads a trip; a large shovel loads twice as fast. Each costs more to buy, run and mend, and pays only when the other is there to match it *(you said: do them all — improvement 5)*
 - [x] A longer game with saving: once the four contracts are filled, ships call at port one after another, each wanting a bigger cargo by a deadline and paying a bonus if it sails full. A second, richer orebody lies buried in the south-west, a long haul from the plant. Every two days a results screen sets the quarter's revenue, costs, margin and cost per tonne beside the quarter before. The mine is saved in the browser as you play, and the title offers to carry on with it *(you said: do them all — improvement 6)*
+- [x] Day and night can be switched off: L, or a click on the clock, holds the mine in mid-morning light; the days, ships and quarters run on as before, and the choice is remembered in this browser *(you asked for it after the ten improvements)*
 
 ## Your systems
 - money, costs and sales (business) · in the slice

@@ -2,10 +2,10 @@
 // Design: design/game-brief.md (day and night).
 import { describe, expect, it } from 'vitest';
 import config from '../../data/config.json';
-import { DAWN, DUSK, dayOf, fmtHour, hourOf, isNight, sunHeight } from '../../src/pit/clock';
+import { DAWN, DUSK, dayOf, fmtHour, hourOf, hourShown, isNight, sunHeight } from '../../src/pit/clock';
 import type { ClockCfg } from '../../src/pit/clock';
 
-const cfg: ClockCfg = { day_seconds: config.day_seconds.value, day_share: config.day_share.value, day_start_hour: config.day_start_hour.value };
+const cfg: ClockCfg = { day_seconds: config.day_seconds.value, day_share: config.day_share.value, day_start_hour: config.day_start_hour.value, daylight_hour: config.daylight_hour.value };
 const NOON = 12, MIDNIGHT = 0;
 
 describe('the time of day', () => {
@@ -68,5 +68,26 @@ describe('the clock on screen', () => {
     expect(fmtHour(9.5)).toBe('09:30');
     expect(fmtHour(0)).toBe('00:00');
     expect(fmtHour(23.99)).toBe('23:59');
+  });
+});
+
+describe('day and night switched off', () => {
+  /** Every minute of two whole days of the mine. */
+  const twoDays = Array.from({ length: 2 * cfg.day_seconds / 60 }, (_, n) => n * 60);
+
+  it('holds the hour at the daylight hour the config sets, through what would be the night', () => {
+    const night = twoDays.find(t => isNight(hourOf(t, cfg)))!;
+
+    expect(isNight(hourOf(night, cfg))).toBe(true);
+    for (const t of twoDays) expect(hourShown(t, cfg, false)).toBe(cfg.daylight_hour);
+    expect(isNight(cfg.daylight_hour)).toBe(false);
+  });
+
+  it('follows the turning clock when it is on', () => {
+    for (const t of twoDays) expect(hourShown(t, cfg, true)).toBe(hourOf(t, cfg));
+  });
+
+  it('still counts the days, which ships and quarters run on', () => {
+    expect(dayOf(3 * cfg.day_seconds, cfg)).toBe(dayOf(0, cfg) + 3);
   });
 });
