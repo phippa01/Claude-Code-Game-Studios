@@ -52,6 +52,7 @@ Minutes 0–3 easy (hand mining, drills). Minutes 3–6 the crusher and trucks a
 - [x] Order chain: 20 iron ore → 60 crushed ore → 20 steel → 300 steel, each unlocking a machine *(guessed)*
 - [x] Different rates (drill, truck, crusher, mill) shown on hover; jam and "missing ingredient" signs
 - [x] Haul trucks pick the crusher with the shortest wait and leave one that is jammed; a blocked crusher and a waiting truck say why on hover
+- [x] A step-by-step guide: a job card with two to four ticked steps and a one-line why, a marker on the map for the current step, hidden with H
 
 ## Your systems
 - money, costs and sales (business) · in the slice

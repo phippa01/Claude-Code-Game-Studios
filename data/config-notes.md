@@ -20,6 +20,7 @@ Running costs ($ per second, charged whether busy or idle: an idle machine bleed
 
 ---- Machines ----------------------------------------------------------------------
 - `hand_cooldown`: s between hand-mining clicks
+- `guide_hand_digs`: hand digs before the guide ticks off its first step
 - `drill_rate_per_tile`: items/s for each ore tile under an excavator (4 tiles = 0.48/s)
 - `drill_buffer`: items an excavator holds before it is blocked
 - `belt_speed`: tiles/s

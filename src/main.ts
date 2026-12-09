@@ -8,6 +8,8 @@
 import { audible, isMuted, setMuted, sfx } from './audio';
 import { CONFIG, hasTune, tune, tuneOf } from './config';
 import { beltItemPos, drawB, drawBelt, drawBay, drawCrusher, drawDock, drawDrill, drawItem, drawMill, drawTruck, getVignette, renderBg, sign, truckDrawPos } from './figures';
+import { guideFor } from './game/guide';
+import type { Guide, Mark } from './game/guide';
 import { rng, setSeed } from './game/random';
 import {
   DOCK, DX, DY, MH, MW, NAMES, ORDERS, RAIL_X, RES_COAL, RES_IRON, STEP, TILE, TOOLS, TYPES,
@@ -19,7 +21,7 @@ import { byId, isRoad, occAt, resAt, setState, state } from './game/state';
 import type { Action, Kind, Loose } from './game/types';
 import { clock, install, manual, params, seedFrom } from './hook';
 import { actions, down, hit, mouse, pressed } from './input';
-import { H, W, clear, ctx, hazard, octagon, rrect, text, textW } from './screen';
+import { H, W, clear, ctx, hazard, octagon, poly, rrect, text, textW } from './screen';
 
 const TITLE = 'Ironridge Mining Co.';
 const CONTROLS = [
@@ -39,7 +41,13 @@ let scene: string, bg: HTMLCanvasElement | null = null;
 const ui: {
   tool: string | null; rot: number; drag: Loose; rdrag: boolean; pan: Loose;
   cam: { x: number; y: number; z: number }; msg: string; msgT: number;
-} = { tool: null, rot: 0, drag: null, rdrag: false, pan: null, cam: { x: 0, y: 0, z: 1 }, msg: '', msgT: 0 };
+  /** The guide card: shown or hidden (H), where it was last drawn, and its show/hide button. */
+  guide: boolean; guideRect: Rect | null; guideBtn: Rect | null;
+  /** Latched for the guide: a loading bay has held ore this run. */
+  bayFed: boolean;
+} = { tool: null, rot: 0, drag: null, rdrag: false, pan: null, cam: { x: 0, y: 0, z: 1 }, msg: '', msgT: 0, guide: true, guideRect: null, guideBtn: null, bayFed: false };
+interface Rect { x: number; y: number; w: number; h: number }
+const inRect = (r: Rect | null, x: number, y: number): boolean => !!r && x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h;
 
 function genMap(): void {
   const blob = (cx: number, cy: number, rx: number, ry: number, type: number): void => {
@@ -76,7 +84,7 @@ function reset(): void {
   d.sold = 0;
   for (let y = 0; y < MH; y++) for (let x = RAIL_X; x < MW; x++) state.occ[idx(x, y)] = { type: 'rail' };
   bg = null;
-  ui.tool = null; ui.rot = 0; ui.drag = null; ui.rdrag = false; ui.pan = null; ui.msg = ''; ui.msgT = 0;
+  ui.tool = null; ui.rot = 0; ui.drag = null; ui.rdrag = false; ui.pan = null; ui.msg = ''; ui.msgT = 0; ui.bayFed = false; linkKey = '';
   ui.cam = { x: 43 * TILE, y: 17.5 * TILE, z: 1 };
   actions.length = 0;
 }
@@ -545,6 +553,9 @@ function handleAction(a: Action): void {
     return;
   }
   if (a.y < BAR_H) return;
+  // the guide card takes its own clicks: its button shows or hides it, the rest does nothing
+  if (a.b === 0 && inRect(ui.guideBtn, a.x, a.y)) { ui.guide = !ui.guide; return; }
+  if (inRect(ui.guideRect, a.x, a.y)) return;
   const w = toWorld(a.x, a.y), tl = toTile(a.x, a.y);
   if (a.b === 2) {
     const tr = truckAt(w.x, w.y);
@@ -579,6 +590,8 @@ function updatePlay(dt: number): void {
   // keys
   TOOLS.forEach((t, i) => { if (pressed('Digit' + (i + 1))) pickTool(t); });
   if (pressed('KeyQ')) ui.tool = null;
+  if (pressed('KeyH')) ui.guide = !ui.guide;
+  if (!ui.bayFed && state.b.some(o => o.type === 'bay' && o.stock > 0)) ui.bayFed = true;
   if (pressed('KeyR')) { ui.rot = (ui.rot + 1) % 4; if (!ui.tool) { const tl = toTile(mouse.x, mouse.y), o = occAt(tl.x, tl.y); if (o && TYPES[o.type] && TYPES[o.type].dir && o.type !== 'drill') o.dir = (o.dir + 1) % 4; } }
   const pan = tune.pan_speed * dt / ui.cam.z;
   if (down.has('KeyA') || down.has('ArrowLeft')) ui.cam.x -= pan;
@@ -708,32 +721,165 @@ function drawGhost(t: number): void {
 }
 
 // ---- HUD ---------------------------------------------------------------------------------
-function currentHint(): { s: string; tool: string | null; red?: boolean } {
-  const f = state.flags, has = (t: string): boolean => state.b.some(o => o.type === t);
-  if (state.broke) return { s: 'Out of cash! Machines have stalled. Click ore to dig by hand, or right-click a building to sell it back.', tool: null, red: true };
-  if (state.won) return { s: 'All contracts filled. Keep growing the mine: every plate still sells.', tool: null };
-  switch (state.order) {
-    case 0:
-      if (f.hand < 3 && !has('drill')) return { s: 'Click the rust-red iron ore to dig it by hand. Each chunk sells at the rail dock.', tool: null };
-      if (!has('drill')) return { s: 'Now automate it: pick EXCAVATOR [1] and place it on the iron ore. The yellow box shows where ore comes out.', tool: 'drill' };
-      if (!f.beltSold) return { s: 'Pick BELT [2] and drag a line from the excavator\'s yellow box to the RAIL DOCK.', tool: 'belt' };
-      return { s: 'Your mine runs itself! More excavators ship ore faster. R rotates before you place.', tool: 'drill' };
-    case 1:
-      if (!has('crusher')) return { s: 'Trucks unlocked! Build a ROM CRUSHER [6]. Belt its crushed ore to the dock: it sells for double.', tool: 'crusher' };
-      if (!has('bay')) return { s: 'Build a LOADING BAY [3] beside an ore patch, and point excavators into it. The big pit is to the west.', tool: 'bay' };
-      if (!state.b.some(o => o.type === 'road')) return { s: 'Drag HAUL ROAD [4] from beside the bay to beside the crusher.', tool: 'road' };
-      if (!state.trucks.length) return { s: 'Buy a HAUL TRUCK [5] and click it onto the road. It loads at the bay and tips into the crusher.', tool: 'truck' };
-      if (!f.crushedSold) return { s: 'Belt the crusher\'s output (yellow arrow) to the rail dock.', tool: 'belt' };
-      return { s: 'Watch the pit: too few trucks and ore piles up in the bay, too many and they queue at the crusher.', tool: 'truck' };
-    case 2:
-      if (!has('mill')) return { s: 'Build a STEEL MILL [7]. It needs crushed ore AND coal: put excavators on the black coal seam.', tool: 'mill' };
-      if (!f.steelSold) return { s: 'Belt crushed ore and coal into the mill, and its steel out to the dock. A sign shows what it is missing.', tool: 'belt' };
-      return { s: 'Hover any machine to see its rate. A mill eats 2 crushed ore for every 1 coal.', tool: null };
-    default:
-      return { s: 'Final contract: 300 steel plates. SPLITTERS [8] share one belt between mills. Find the bottleneck!', tool: 'splitter' };
+// ---- The guide: a job card, and markers on the map (rules in game/guide.ts) -----------------
+let linkKey = '', linkVal = false;
+/** True when a haul road joins a loading bay to a crusher. Worked out again only when something is built or sold. */
+function roadLinked(): boolean {
+  const key = `${state.nextId}:${state.b.length}`;
+  if (key === linkKey) return linkVal;
+  linkKey = key; linkVal = false;
+  for (const b of state.b) {
+    if (b.type !== 'bay') continue;
+    const tiles: number[][] = [];
+    for (let i = 0; i < b.w; i++) tiles.push([b.x + i, b.y - 1], [b.x + i, b.y + b.h]);
+    for (let j = 0; j < b.h; j++) tiles.push([b.x - 1, b.y + j], [b.x + b.w, b.y + j]);
+    if (tiles.some(([x, y]) => isRoad(x, y) && routesTo(x, y, 'crusher').length > 0)) { linkVal = true; break; }
+  }
+  return linkVal;
+}
+/** The guide card for the mine as it stands. */
+function currentGuide(): Guide {
+  const count = (t: string): number => state.b.reduce((n, o) => n + (o.type === t ? 1 : 0), 0);
+  const ord = ORDERS[state.order];
+  const feeds = (o: Loose): boolean => { const [x, y] = outTile(o); const to = occAt(x, y); return !!to && (to.type === 'belt' || to.type === 'splitter' || to.type === 'mill'); };
+  return guideFor({
+    order: state.order, won: state.won, need: ord ? tune[ord.n] : 0,
+    handDug: state.flags.hand >= tune.guide_hand_digs,
+    oreDrill: state.b.some(o => o.type === 'drill' && o.kind === 'ore'),
+    beltSold: !!state.flags.beltSold,
+    hasCrusher: count('crusher') > 0,
+    crusherBelted: state.b.some(o => o.type === 'crusher' && feeds(o)),
+    hasBay: count('bay') > 0, bayFed: ui.bayFed, roadLinked: roadLinked(), trucks: state.trucks.length,
+    coalDrill: state.b.some(o => o.type === 'drill' && o.kind === 'coal'),
+    mills: count('mill'), steelSold: !!state.flags.steelSold, hasSplitter: count('splitter') > 0,
+    priceOre: tune.price_ore, priceCrushed: tune.price_crushed, priceSteel: tune.price_steel,
+    crusherCostMin: Math.round(upkeepOf('crusher') * 60), truckCostMin: Math.round(upkeepOf('truck') * 60),
+    millIron: tune.mill_iron, millCoal: tune.mill_coal,
+  });
+}
+/** Places in the ground the guide points at, found once a run: world pixels. */
+let spots: { res: Uint8Array; ore: number[] | null; coal: number[] | null; pit: number[] | null } | null = null;
+function guideSpots(): NonNullable<typeof spots> {
+  if (spots && spots.res === state.res) return spots;
+  const block = (x: number, y: number, type: number): boolean => resAt(x, y) === type && resAt(x + 1, y) === type && resAt(x, y + 1) === type && resAt(x + 1, y + 1) === type;
+  // the 2x2 block of this resource nearest a point: room for an excavator or a bay
+  const nearest = (type: number, px: number, py: number, among?: Set<number>): number[] | null => {
+    let best: number[] | null = null, bd = Infinity;
+    for (let y = 0; y < MH - 1; y++) for (let x = 0; x < MW - 1; x++) {
+      if (!block(x, y, type) || (among && !among.has(idx(x, y)))) continue;
+      const d = Math.hypot(x + 1 - px, y + 1 - py);
+      if (d < bd) { bd = d; best = [(x + 1) * TILE, (y + 1) * TILE]; }
+    }
+    return best;
+  };
+  // the biggest iron patch, and its middle
+  const seen = new Uint8Array(MW * MH); let big: number[] = [];
+  for (let i = 0; i < MW * MH; i++) {
+    if (seen[i] || state.res[i] !== RES_IRON) continue;
+    const patch = [i]; seen[i] = 1;
+    for (let h = 0; h < patch.length; h++) {
+      const cx = patch[h] % MW, cy = (patch[h] / MW) | 0;
+      for (let d = 0; d < 4; d++) { const x = cx + DX[d], y = cy + DY[d]; if (inMap(x, y) && !seen[idx(x, y)] && state.res[idx(x, y)] === RES_IRON) { seen[idx(x, y)] = 1; patch.push(idx(x, y)); } }
+    }
+    if (patch.length > big.length) big = patch;
+  }
+  const mx = big.reduce((a, i) => a + i % MW, 0) / (big.length || 1), my = big.reduce((a, i) => a + ((i / MW) | 0), 0) / (big.length || 1);
+  const dx = DOCK.x, dy = DOCK.y + 3;
+  spots = { res: state.res, ore: nearest(RES_IRON, dx, dy), coal: nearest(RES_COAL, dx, dy), pit: nearest(RES_IRON, mx + 0.5, my + 0.5, new Set(big)) };
+  return spots;
+}
+/** Where a guide mark is now, in world pixels, and what to call it when it is off the screen. */
+function markAt(m: Mark): { x: number; y: number; label: string } | null {
+  const first = (t: string, ok?: (o: Loose) => boolean): Loose => state.b.find(o => o.type === t && (!ok || ok(o)));
+  const mid = (o: Loose, label: string): { x: number; y: number; label: string } | null => (o ? { x: (o.x + o.w / 2) * TILE, y: (o.y + o.h / 2) * TILE, label } : null);
+  const out = (o: Loose): { x: number; y: number; label: string } | null => { if (!o) return null; const [x, y] = outTile(o); return { x: (x + 0.5) * TILE, y: (y + 0.5) * TILE, label: 'outlet' }; };
+  const at = (p: number[] | null, label: string): { x: number; y: number; label: string } | null => (p ? { x: p[0], y: p[1], label } : null);
+  const sp = guideSpots();
+  switch (m) {
+    case 'ore': return at(sp.ore, 'iron ore');
+    case 'pit': return at(sp.pit, 'the big pit');
+    case 'coal': return at(sp.coal, 'coal seam');
+    case 'dock': return { x: (DOCK.x + 0.5) * TILE, y: (DOCK.y + 3) * TILE, label: 'rail dock' };
+    case 'drillOut': return out(first('drill', o => o.kind === 'ore'));
+    case 'crusherOut': return out(first('crusher', o => !occAt(outTile(o)[0], outTile(o)[1])) || first('crusher'));
+    case 'bay': return mid(first('bay'), 'loading bay');
+    case 'crusher': return mid(first('crusher'), 'crusher');
+    case 'mill': return mid(first('mill'), 'steel mill');
+    case 'road': return mid(first('road'), 'haul road');
   }
 }
+/** The guide's markers: a pulsing ring where the step happens, or an arrow at the screen's edge towards it. */
+function drawMarks(g: Guide, t: number): void {
+  const left = 30, right = W - 30, top = BAR_H + 34, bot = TB_Y - 56;
+  for (const m of g.marks) {
+    const p = markAt(m);
+    if (!p) continue;
+    const sx = (p.x - ui.cam.x) * ui.cam.z + W / 2, sy = (p.y - ui.cam.y) * ui.cam.z + VIEW_CY;
+    const beat = Math.sin(t * 5);
+    ctx.save();
+    if (sx >= left && sx <= right && sy >= top && sy <= bot) {
+      const r = (24 + beat * 4) * Math.max(0.7, ui.cam.z);
+      ctx.strokeStyle = 'rgba(18,14,10,0.8)'; ctx.lineWidth = 6; ctx.beginPath(); ctx.arc(sx, sy, r, 0, Math.PI * 2); ctx.stroke();
+      ctx.strokeStyle = '#f2c21b'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(sx, sy, r, 0, Math.PI * 2); ctx.stroke();
+      const ay = sy - r - 8 + beat * 3;
+      poly([[sx - 9, ay - 14], [sx + 9, ay - 14], [sx, ay]], '#f2c21b', '#16110d', 2);
+    } else {
+      const cx = Math.max(left, Math.min(right, sx)), cy = Math.max(top, Math.min(bot, sy));
+      const ang = Math.atan2(sy - cy, sx - cx), push = 4 + beat * 3;
+      const lw = textW(p.label, 13, true) + 16, lx = Math.max(left + lw / 2, Math.min(right - lw / 2, cx - Math.cos(ang) * (lw / 2 + 22))), ly = Math.max(top, Math.min(bot, cy - Math.sin(ang) * 30));
+      rrect(lx - lw / 2, ly - 11, lw, 22, 4, 'rgba(18,14,10,0.9)', '#f2c21b', 1);
+      text(p.label, lx, ly, 13, '#f2c21b', 'center', true);
+      ctx.translate(cx + Math.cos(ang) * push, cy + Math.sin(ang) * push); ctx.rotate(ang);
+      poly([[-10, -10], [8, 0], [-10, 10]], '#f2c21b', '#16110d', 2);
+    }
+    ctx.restore();
+  }
+}
+/** The guide card, top left: the job, its steps ticked off, what is left, and why it matters. */
+function drawGuide(g: Guide, t: number): void {
+  const x = 12, y = BAR_H + 12, pad = 12, lh = 22;
+  if (!ui.guide) {
+    const r = { x, y, w: 92, h: 26 };
+    rrect(r.x, r.y, r.w, r.h, 5, 'rgba(18,14,10,0.88)', '#4a3d2e', 1);
+    text('GUIDE [H]', r.x + r.w / 2, r.y + r.h / 2, 13, '#f2c21b', 'center', true);
+    ui.guideRect = r; ui.guideBtn = r;
+    return;
+  }
+  const head = `JOB ${g.job} OF ${g.jobs} · ${g.title}`, hide = 'hide [H]';
+  const then = g.current < 0 ? g.then : '';
+  const w = pad * 2 + 6 + Math.max(
+    textW(head, 14, true) + textW(hide, 12) + 28,
+    ...g.steps.map((s, i) => textW(s.text, 14, i === g.current) + 24),
+    then ? textW(then, 14, true) + 24 : 0,
+    ...g.why.map(l => textW(l, 13) + 40),
+  );
+  const rows = g.steps.length + (then ? 1 : 0);
+  const h = pad + 22 + rows * lh + 10 + g.why.length * 18 + pad - 4;
+  rrect(x, y, w, h, 6, 'rgba(18,14,10,0.93)', '#4a3d2e', 1);
+  ctx.fillStyle = '#f2c21b'; ctx.fillRect(x, y, 5, h);
+  text(head, x + pad + 6, y + pad + 8, 14, '#f2c21b', 'left', true);
+  text(hide, x + w - pad, y + pad + 8, 12, '#a99c86', 'right');
+  ui.guideRect = { x, y, w, h }; ui.guideBtn = { x: x + w - pad - textW(hide, 12) - 8, y, w: textW(hide, 12) + pad + 8, h: 32 };
+  let ly = y + pad + 22 + lh / 2;
+  const ix = x + pad + 14, tx = x + pad + 30;
+  const now = (): void => { ctx.globalAlpha = 0.65 + Math.sin(t * 5) * 0.35; poly([[ix - 5, ly - 6], [ix + 6, ly], [ix - 5, ly + 6]], '#f2c21b'); ctx.globalAlpha = 1; };
+  g.steps.forEach((s, i) => {
+    if (s.done) { ctx.strokeStyle = '#7ef08a'; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.moveTo(ix - 6, ly); ctx.lineTo(ix - 2, ly + 5); ctx.lineTo(ix + 6, ly - 5); ctx.stroke(); }
+    else if (i === g.current) now();
+    else { ctx.strokeStyle = '#7d705c'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(ix, ly, 5, 0, Math.PI * 2); ctx.stroke(); }
+    text(s.text, tx, ly, 14, s.done ? '#8fae8f' : i === g.current ? '#ffffff' : '#b9a98f', 'left', i === g.current);
+    ly += lh;
+  });
+  if (then) { now(); text(then, tx, ly, 14, '#ffffff', 'left', true); ly += lh; }
+  ctx.fillStyle = '#4a3d2e'; ctx.fillRect(x + pad + 6, ly - lh / 2 + 3, w - pad * 2 - 6, 1);
+  ly += 4;
+  text('WHY', x + pad + 6, ly, 11, '#f2c21b', 'left', true);
+  for (const l of g.why) { text(l, x + pad + 40, ly, 13, '#d9ccb6', 'left'); ly += 18; }
+}
 function drawHUD(t: number): void {
+  // the guide's markers sit on the map, under the bars
+  const g = currentGuide();
+  if (ui.guide && !state.broke) drawMarks(g, t);
   // top bar
   ctx.fillStyle = 'rgba(22,17,13,0.94)'; ctx.fillRect(0, 0, W, BAR_H);
   hazard(0, BAR_H - 4, W, 4);
@@ -759,21 +905,24 @@ function drawHUD(t: number): void {
   text(fmtTime(state.t), W - 16, 15, 13, '#b9a98f', 'right', true);
   text(`steel ${state.shipped.steel}`, W - 16, 36, 14, '#c9d1d9', 'right');
 
-  // the hint
-  const h = currentHint();
-  if (h) {
-    const s = h.s, tw = Math.min(1040, textW(s, 16) + 36), hx = (W - tw) / 2, hy = BAR_H + 8;
-    rrect(hx, hy, tw, 32, 4, h.red ? 'rgba(90,20,14,0.92)' : 'rgba(18,14,10,0.88)', h.red ? '#ff6a52' : '#4a3d2e', 1);
-    ctx.fillStyle = h.red ? '#ff6a52' : '#f2c21b'; ctx.fillRect(hx, hy, 5, 32);
+  // the guide card; the banners sit beside it
+  drawGuide(g, t);
+  const mid = ui.guideRect ? Math.max(W / 2, ui.guideRect.x + ui.guideRect.w + 316) : W / 2;
+  // out of cash
+  if (state.broke) {
+    const s = 'Out of cash! Machines have stalled. Dig ore by hand, or right-click a building to sell it back.';
+    const tw = textW(s, 16) + 36, hx = Math.min(W - tw - 12, mid - tw / 2), hy = BAR_H + 8;
+    rrect(hx, hy, tw, 32, 4, 'rgba(90,20,14,0.92)', '#ff6a52', 1);
+    ctx.fillStyle = '#ff6a52'; ctx.fillRect(hx, hy, 5, 32);
     text(s, hx + 20, hy + 16, 16, '#f6ecd8', 'left');
   }
   // order-filled banner
   if (state.banner) {
     const a = Math.min(1, state.banner.t), by = BAR_H + 54;
     ctx.globalAlpha = a;
-    rrect(W / 2 - 300, by, 600, state.banner.sub ? 66 : 44, 6, 'rgba(20,40,22,0.93)', '#7ef08a', 2);
-    text(state.banner.title, W / 2, by + 22, 24, '#7ef08a', 'center', true);
-    if (state.banner.sub) text(state.banner.sub, W / 2, by + 50, 16, '#f6ecd8', 'center');
+    rrect(mid - 300, by, 600, state.banner.sub ? 66 : 44, 6, 'rgba(20,40,22,0.93)', '#7ef08a', 2);
+    text(state.banner.title, mid, by + 22, 24, '#7ef08a', 'center', true);
+    if (state.banner.sub) text(state.banner.sub, mid, by + 50, 16, '#f6ecd8', 'center');
     ctx.globalAlpha = 1;
   }
   // a short message
@@ -788,9 +937,9 @@ function drawHUD(t: number): void {
   // the toolbar
   ctx.fillStyle = 'rgba(22,17,13,0.95)'; ctx.fillRect(0, TB_Y, W, TB_H);
   hazard(0, TB_Y, W, 4);
-  ctx.fillStyle = 'rgba(14,11,8,0.7)'; ctx.fillRect(W / 2 - 430, TB_Y - 26, 860, 24);
-  text('R rotate · right-click: pick up (full refund) · Q: put tool down · WASD/wheel: move the view · Space: pause · M: mute', W / 2, TB_Y - 14, 14, '#e8dcc6', 'center');
-  const pulse = h && h.tool;
+  ctx.fillStyle = 'rgba(14,11,8,0.7)'; ctx.fillRect(W / 2 - 470, TB_Y - 26, 940, 24);
+  text('R rotate · right-click: pick up (full refund) · Q: put tool down · WASD/wheel: move the view · Space: pause · M: mute · H: guide', W / 2, TB_Y - 14, 14, '#e8dcc6', 'center');
+  const pulse = ui.guide && !state.broke ? g.tool : null;
   for (const r of toolRects()) {
     const T = TYPES[r.t], locked = !state.unlocked.has(r.t), sel = ui.tool === r.t;
     const glow = pulse === r.t && !sel && !locked ? 0.5 + Math.sin(t * 6) * 0.5 : 0;
