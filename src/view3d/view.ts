@@ -6,11 +6,14 @@
 import * as THREE from 'three';
 import type { Pit, Shovel, Truck } from '../pit/sim';
 import { NX, NY, blockKind, cell, inGrid } from '../pit/terrain';
-import { M, col, hash, smooth } from './kit';
+import { M, col, hash, setDark, smooth } from './kit';
 import { LAND, makeLand } from './land';
 import { makeShovel, makeTruck } from './models';
 import { makePlant } from './plant';
+import { makePost } from './post';
+import type { Post } from './post';
 import { benchAt } from './shape';
+import { makeSky } from './sky';
 import { BENCH, CELL, wx, wz } from './space';
 import type { ViewFrame } from './space';
 
@@ -36,11 +39,13 @@ function grainTexture(): THREE.CanvasTexture {
 }
 
 /** The view: one scene, built once, then synced to the mine each frame. */
-export function createView(canvas: HTMLCanvasElement): {
+export function createView(canvas: HTMLCanvasElement, fine = true): {
   cam: Cam;
   resize(w: number, h: number, ratio: number): void;
   sync(p: Pit, f: ViewFrame): void;
   render(): void;
+  /** Turns the finishing passes (soft corner shadows and glow) on or off; true when they are on. */
+  quality(fine?: boolean): boolean;
   pick(ndcX: number, ndcY: number): number;
   project(x: number, y: number, z: number): { x: number; y: number; front: boolean };
   top(p: Pit, i: number): { x: number; y: number; z: number };
@@ -51,26 +56,14 @@ export function createView(canvas: HTMLCanvasElement): {
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap;
   renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.05;
   const scene = new THREE.Scene();
-  const haze = col('#dcc7a8');
-  scene.background = haze; scene.fog = new THREE.Fog(haze, 260, 950);
   const camera = new THREE.PerspectiveCamera(38, 16 / 9, 1, 4200);
-  // the sky: haze at the horizon, blue overhead
-  const SKY = 1900, skyGeo = new THREE.SphereGeometry(SKY, 24, 14), skyCol: number[] = [], skyTop = col('#5f97d4'), skyK = new THREE.Color();
-  for (let n = 0; n < skyGeo.attributes.position.count; n++) { skyK.copy(haze).lerp(skyTop, Math.max(0, Math.min(1, skyGeo.attributes.position.getY(n) / SKY / 0.42)) ** 0.7); skyCol.push(skyK.r, skyK.g, skyK.b); }
-  skyGeo.setAttribute('color', new THREE.Float32BufferAttribute(skyCol, 3));
-  scene.add(new THREE.Mesh(skyGeo, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide, fog: false, depthWrite: false })));
-  scene.add(new THREE.HemisphereLight('#dbe8ff', '#b07a55', 1.7));
-  // the sun follows the camera, so its shadows stay sharp wherever on the big map you look
-  const sun = new THREE.DirectionalLight('#fff0d2', 2.6), SUN = new THREE.Vector3(-70, 150, 56), SHADOW = 125;
-  sun.castShadow = true;
-  sun.shadow.mapSize.set(4096, 4096); sun.shadow.intensity = 0.74; sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.07;
-  Object.assign(sun.shadow.camera, { left: -SHADOW, right: SHADOW, top: SHADOW, bottom: -SHADOW, near: 10, far: 460 });
-  scene.add(sun, sun.target);
+  const sky = makeSky(scene, renderer);
+  let post: Post | null = null, wantFine = fine, size = { w: 1280, h: 720, ratio: 1 };
   const mtx = new THREE.Matrix4(), quat = new THREE.Quaternion(), vPos = new THREE.Vector3(), vScale = new THREE.Vector3(), tint = new THREE.Color();
 
   // the country around the map: flat ground to the haze
   const grain = grainTexture(), GRAIN = 11;
-  const farMat = new THREE.MeshLambertMaterial({ color: C.earth.clone().lerp(C.earth2, 0.5), map: grain }), FAR = 2600, mw = NX * CELL / 2, md = NY * CELL / 2;
+  const farMat = new THREE.MeshStandardMaterial({ color: C.earth.clone().lerp(C.earth2, 0.5), map: grain, roughness: 0.96 }), FAR = 2600, mw = NX * CELL / 2, md = NY * CELL / 2;
   // four slabs around the map, so the pit can go down through the middle
   for (const [x0, x1, z0, z1] of [[-FAR, FAR, -FAR, -md], [-FAR, FAR, md, FAR], [-FAR, -mw, -md, md], [mw, FAR, -md, md]]) {
     const geo = new THREE.PlaneGeometry(x1 - x0, z1 - z0), uvs = geo.attributes.uv;
@@ -79,8 +72,8 @@ export function createView(canvas: HTMLCanvasElement): {
     slab.rotation.x = -Math.PI / 2; slab.position.set((x0 + x1) / 2, -0.01, (z0 + z1) / 2); slab.receiveShadow = true; scene.add(slab);
   }
   // mesas on the horizon: a slope of fallen rock, a cliff in banded strata, and a flat cap
-  const strata = ['#8d3f2a', '#a8553a', '#7e3a2b', '#b9673f', '#94482f'].map(h => new THREE.MeshLambertMaterial({ color: h, flatShading: true }));
-  const talus = new THREE.MeshLambertMaterial({ color: '#a45c3d', flatShading: true });
+  const strata = ['#8d3f2a', '#a8553a', '#7e3a2b', '#b9673f', '#94482f'].map(h => new THREE.MeshStandardMaterial({ color: h, flatShading: true, roughness: 1 }));
+  const talus = new THREE.MeshStandardMaterial({ color: '#a45c3d', flatShading: true, roughness: 1 });
   for (let k = 0; k < 22; k++) {
     const a = k / 22 * Math.PI * 2 + hash(k, 1) * 0.25, r = 400 + hash(k, 2) * 330, w = 46 + hash(k, 3) * 80, h = 22 + hash(k, 4) * 34, g = new THREE.Group();
     const skirt = new THREE.Mesh(new THREE.CylinderGeometry(w * 0.72, w * 1.3, h * 0.55, 11), talus); skirt.position.y = h * 0.27; g.add(skirt);
@@ -125,7 +118,7 @@ export function createView(canvas: HTMLCanvasElement): {
       if (Math.abs(x) > mw + 2 || Math.abs(z) > md + 2 || n > 6) return { i: -1, x, z, s: 0.7 + hash(k, ch + 5) * 0.9 };
     }
   };
-  const lit = new THREE.MeshLambertMaterial({ color: '#ffffff' }), litFlat = new THREE.MeshLambertMaterial({ color: '#ffffff', flatShading: true });
+  const lit = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.95 }), litFlat = new THREE.MeshStandardMaterial({ color: '#ffffff', flatShading: true, roughness: 0.95 });
   const shrubs = new THREE.InstancedMesh(new THREE.SphereGeometry(0.5, 7, 5), lit, SCRUB), shrubAt = Array.from({ length: SCRUB }, (_, k) => scatter(k, 110, 0.6));
   const trunkGeo = new THREE.CylinderGeometry(0.07, 0.13, 1, 6); trunkGeo.translate(0, 0.5, 0);
   const trunks = new THREE.InstancedMesh(trunkGeo, M.trunk, TREES), crowns = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 1), litFlat, TREES * 2), treeAt = Array.from({ length: TREES }, (_, k) => scatter(k, 130, 0.2));
@@ -156,6 +149,19 @@ export function createView(canvas: HTMLCanvasElement): {
   dust.frustumCulled = false; dust.renderOrder = 1; scene.add(dust);
   const puffs: { x: number; y: number; z: number; t: number; big: number }[] = [];
   let puffN = 0, puffSlot = -1, puffT = 0;
+
+  // pools of light on the ground at night: ahead of each truck, and at each shovel's face
+  const POOLS = 96, poolTex = (() => {
+    const N = 64, cv = document.createElement('canvas'); cv.width = cv.height = N;
+    const g = cv.getContext('2d')!, grad = g.createRadialGradient(N / 2, N / 2, 0, N / 2, N / 2, N / 2);
+    grad.addColorStop(0, 'rgba(255,255,255,1)'); grad.addColorStop(0.45, 'rgba(255,255,255,0.45)'); grad.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = grad; g.fillRect(0, 0, N, N);
+    return new THREE.CanvasTexture(cv);
+  })();
+  const poolGeo = new THREE.PlaneGeometry(1, 1); poolGeo.rotateX(-Math.PI / 2);
+  const poolMat = new THREE.MeshBasicMaterial({ map: poolTex, color: '#ffe9b8', transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, fog: false });
+  const pools = new THREE.InstancedMesh(poolGeo, poolMat, POOLS);
+  pools.frustumCulled = false; pools.renderOrder = 1; scene.add(pools);
 
   const plant = makePlant(scene);
 
@@ -255,7 +261,11 @@ export function createView(canvas: HTMLCanvasElement): {
 
   return {
     cam,
-    resize(w, h, ratio) { renderer.setPixelRatio(ratio); renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); },
+    resize(w, h, ratio) { size = { w, h, ratio }; renderer.setPixelRatio(ratio); renderer.setSize(w, h, false); post?.resize(w, h, ratio); camera.aspect = w / h; camera.updateProjectionMatrix(); },
+    quality(to) {
+      if (to !== undefined) wantFine = to;
+      return wantFine;
+    },
     sync(p, f) {
       picked = p;
       if (p.ver !== builtVer || f.survey !== builtSurvey) { land.rebuild(p, f.survey); plantOut(p); builtVer = p.ver; builtSurvey = f.survey; }
@@ -289,10 +299,24 @@ export function createView(canvas: HTMLCanvasElement): {
       const cp = Math.cos(cam.pitch);
       camera.position.set(cam.tx + cam.dist * cp * Math.sin(cam.yaw), cam.dist * Math.sin(cam.pitch), cam.tz + cam.dist * cp * Math.cos(cam.yaw));
       camera.lookAt(cam.tx, 0, cam.tz);
-      const grid = SHADOW * 2 / 4096 * 8; // the light moves in steps, so shadow edges do not crawl
-      sun.target.position.set(Math.round(cam.tx / grid) * grid, 0, Math.round(cam.tz / grid) * grid); sun.position.copy(sun.target.position).add(SUN);
+      sky.set(f.hour, camera, cam.tx, cam.tz);
+      setDark(sky.dark);
+      // headlights and work lights
+      let nPool = 0;
+      const pool = (x: number, y: number, z: number, ang: number, long: number, wide: number): void => {
+        if (nPool >= POOLS) return;
+        pools.setMatrixAt(nPool++, mtx.compose(vPos.set(x, y + 0.09, z), quat.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, -ang), vScale.set(long, 1, wide)));
+      };
+      if (sky.dark > 0.02) {
+        for (const tr of p.trucks) { const g = trucks.get(tr.id); if (!g) continue; const a = (g.userData.ang as number | undefined) ?? tr.ang; pool(g.position.x + Math.cos(a) * 4.6, groundAt(p, g.position.x + Math.cos(a) * 3.4, g.position.z + Math.sin(a) * 3.4), g.position.z + Math.sin(a) * 4.6, a, 7.5, 4.6); }
+        for (const sh of p.shovels) { const g = shovels.get(sh.id); if (!g) continue; pool(g.position.x + Math.cos(sh.ang) * 3.2, groundAt(p, g.position.x + Math.cos(sh.ang) * 3.2, g.position.z + Math.sin(sh.ang) * 3.2), g.position.z + Math.sin(sh.ang) * 3.2, sh.ang, 9, 8); }
+      }
+      pools.count = nPool; pools.instanceMatrix.needsUpdate = true; poolMat.opacity = 0.75 * sky.dark;
     },
-    render() { renderer.render(scene, camera); },
+    render() {
+      if (wantFine && !post) { post = makePost(renderer, scene, camera); post.resize(size.w, size.h, size.ratio); }
+      if (wantFine && post) post.render(); else renderer.render(scene, camera);
+    },
     pick(ndcX, ndcY) {
       camera.updateMatrixWorld();
       ray.setFromCamera(v2.set(ndcX, ndcY), camera);

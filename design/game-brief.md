@@ -71,6 +71,7 @@ Minutes 0–3 easy (hand mining, drills). Minutes 3–6 the crusher and trucks a
 - [x] A four-job guide: the third job adds a plant upgrade, the fourth is MAKE STEEL
 - [x] Select a shovel or a haul truck (click it, or Tab) and click a marked dig area to send it there; X hands it back to automatic. A sent shovel digs there while there is anything to dig; a sent truck is loaded by the shovels there; with nothing to do there, either works elsewhere until there is *(you said: select the excavator and trucks to redirect them to different mining areas)*
 - [x] Smooth terrain: pit walls slope, a berm runs along the rim and the dumps, tipped waste rests at a gentler angle, haul roads climb graded ramps, and roads and ore fade into the ground *(you said: do them all — improvement 7, smooth terrain)*
+- [x] Cinematic lighting, day and night: a clock (Day 2 · 14:30) with the sun rising, crossing and setting; sky, haze and light follow the hour; moonlight, flood lamps and headlight pools at night; physically based surfaces, darkened corners and glow; L switches to fast graphics *(you said: do them all — improvement 9, cinematic lighting)*
 
 ## Your systems
 - money, costs and sales (business) · in the slice

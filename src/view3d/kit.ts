@@ -21,20 +21,31 @@ export const smooth = (x: number, y: number, k: number, wrap = 0): number => {
   return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
 };
 
-const lam = (hex: string): THREE.MeshLambertMaterial => new THREE.MeshLambertMaterial({ color: hex });
-/** A surface that shines by itself, whatever the light: lamps, glowing metal. */
-const glow = (hex: string): THREE.MeshBasicMaterial => new THREE.MeshBasicMaterial({ color: hex, toneMapped: false });
+/** A lit surface: how rough it is (1 is chalk, 0 a mirror) and how much like bare metal. */
+const lam = (hex: string, rough = 0.85, metal = 0): THREE.MeshStandardMaterial => new THREE.MeshStandardMaterial({ color: hex, roughness: rough, metalness: metal });
+/** A surface that shines by itself, whatever the light: lamps, glowing metal. Brighter than white, so it blooms. */
+const glow = (hex: string, power = 1): THREE.MeshBasicMaterial => { const m = new THREE.MeshBasicMaterial({ color: hex }); m.color.multiplyScalar(power); return m; };
 
 /** Every material the models share. */
 export const M = {
-  yellow: lam('#e9b114'), yellowDark: lam('#b9850c'), steel: lam('#3c4046'), tyre: lam('#17171a'), hub: lam('#c9a227'), glass: lam('#1d2f3a'), white: lam('#ebe8e1'),
-  concrete: lam('#a19f98'), belt: lam('#26262a'), rail: lam('#6a625a'), sleeper: lam('#4a3b30'), ballast: lam('#8d857c'),
-  loco: lam('#d5622a'), locoDark: lam('#8f3f1b'), wagon: lam('#6e3a2c'), flat: lam('#4f5357'),
-  ore: lam('#5e5478'), coal: lam('#1c1d22'), waste: lam('#94705a'), slab: lam('#b9c0c6'),
-  clad: lam('#cfc8b6'), cladDark: lam('#a9a393'), roof: lam('#6f8797'), frame: lam('#a9b0b3'), dark: lam('#24262a'), rust: lam('#8a4a34'), brick: lam('#7a5547'),
-  trunk: lam('#d9d2c2'), leaf: lam('#6f8a4a'), rock: lam('#8f6f5c'), cloud: new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.8, fog: false, depthWrite: false }),
-  lamp: glow('#fff6d8'), beacon: glow('#ffb020'), hot: glow('#ff8a2a'), red: glow('#ff3b30'), paint: lam('#f2c21b'),
+  yellow: lam('#e9b114', 0.5, 0.15), yellowDark: lam('#b9850c', 0.55, 0.15), steel: lam('#3c4046', 0.55, 0.6), tyre: lam('#17171a', 0.95), hub: lam('#c9a227', 0.5, 0.4), glass: lam('#1d2f3a', 0.08, 0.7), white: lam('#ebe8e1', 0.6, 0.05),
+  concrete: lam('#a19f98', 0.95), belt: lam('#26262a', 0.9), rail: lam('#6a625a', 0.4, 0.8), sleeper: lam('#4a3b30', 0.95), ballast: lam('#8d857c', 1),
+  loco: lam('#d5622a', 0.45, 0.2), locoDark: lam('#8f3f1b', 0.5, 0.2), wagon: lam('#6e3a2c', 0.7, 0.3), flat: lam('#4f5357', 0.6, 0.5),
+  ore: lam('#5e5478', 0.95), coal: lam('#1c1d22', 0.7), waste: lam('#94705a', 1), slab: lam('#b9c0c6', 0.32, 0.9),
+  clad: lam('#cfc8b6', 0.6, 0.25), cladDark: lam('#a9a393', 0.6, 0.25), roof: lam('#6f8797', 0.45, 0.4), frame: lam('#a9b0b3', 0.45, 0.65), dark: lam('#24262a', 0.6, 0.4), rust: lam('#8a4a34', 0.9, 0.2), brick: lam('#7a5547', 0.95),
+  trunk: lam('#d9d2c2', 0.9), leaf: lam('#6f8a4a', 0.9), rock: lam('#8f6f5c', 1), cloud: new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.8, fog: false, depthWrite: false }),
+  lamp: glow('#fff6d8'), beacon: glow('#ffb020', 2.2), hot: glow('#ff8a2a', 2), red: glow('#ff3b30', 2), paint: lam('#f2c21b', 0.6),
 };
+
+const LAMP = col('#fff2cf'), CLOUD_DAY = col('#ffffff'), CLOUD_NIGHT = col('#1b2233');
+/** How dark it is, for anything that lights up at night: 0 by day, 1 at night. */
+export const light = { dark: 0 };
+/** Turns the lamps up as it gets dark (dark is 0 by day, 1 at night) and dims what the sun lit. */
+export function setDark(dark: number): void {
+  light.dark = dark;
+  M.lamp.color.copy(LAMP).multiplyScalar(0.9 + 5 * dark);
+  M.cloud.color.copy(CLOUD_DAY).lerp(CLOUD_NIGHT, dark);
+}
 
 /** A box with shadows, placed by its middle. */
 export function box(w: number, h: number, d: number, mat: THREE.Material, x = 0, y = 0, z = 0): THREE.Mesh {

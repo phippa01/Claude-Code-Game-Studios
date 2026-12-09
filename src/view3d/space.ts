@@ -11,6 +11,8 @@ export const wx = (x: number): number => (x - NX / 2) * CELL, wz = (y: number): 
 export interface ViewFrame {
   /** Seconds, for animation. */
   time: number;
+  /** The hour of the day, 0 to 24: where the sun is, and whether the lamps are lit. */
+  hour: number;
   /** Show the orebody and the coal seam under the ground. */
   survey: boolean;
   /** The cell under the mouse, or -1. */

@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import config from '../../data/config.json';
 import { newPit } from '../../src/pit/sim';
-import type { Pit } from '../../src/pit/sim';
+import type { Pit, PitCfg } from '../../src/pit/sim';
 import { NC, cell } from '../../src/pit/terrain';
 import { BATTER, BATTER_RUN, BERM, BERM_HIGH, BERM_PEAK, RAMP, TOP, benchAt, castRay, found, newRoads, readRoads, surfaceAt } from '../../src/view3d/shape';
 import { BENCH, CELL, wx, wz } from '../../src/view3d/space';
@@ -14,7 +14,8 @@ const X = 10, Y = 10, HERE = cell(X, Y), EAST = cell(X + 1, Y);
 const EDGE = wx(X + 1), MID_Z = wz(Y) + CELL / 2;
 /** Enough truck passes over a step for it to count as a haul road. */
 const BUSY = 10;
-const pit = (): Pit => newPit(config.seed);
+const cfg = Object.fromEntries(Object.entries(config).filter(([, v]) => typeof v === 'object').map(([k, v]) => [k, (v as { value: number }).value])) as unknown as PitCfg;
+const pit = (): Pit => newPit(cfg, config.seed);
 
 describe('the shape of the land', () => {
   it('is level where nothing has been dug', () => {

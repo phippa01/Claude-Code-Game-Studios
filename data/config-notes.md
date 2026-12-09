@@ -87,3 +87,4 @@ Running costs ($ per second, charged whether busy or idle: an idle machine bleed
 - `steel_yard_capacity`: loads of steel that wait for a train before the mill stops
 - `coal_bunker`: loads of coal the mill's bunker holds
 - `steel_ore_bin`: loads of crushed ore the mill's feed bin holds; it fills from the stockyard before the train loads
+- `day_seconds`: seconds of mine time for one whole day and night; `day_share`: the part of that which is daylight (06:00 to 18:00), so the night passes quicker; `day_start_hour`: the hour a new mine starts at

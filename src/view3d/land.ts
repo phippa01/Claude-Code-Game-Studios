@@ -80,7 +80,7 @@ export function makeLand(grain: THREE.Texture, tile: number): Land {
 
   const tint = new Uint8Array(GW * GH * 4).fill(255), tintMap = new THREE.DataTexture(tint, GW, GH, THREE.RGBAFormat);
   tintMap.colorSpace = THREE.SRGBColorSpace; tintMap.magFilter = THREE.LinearFilter; tintMap.minFilter = THREE.LinearMipmapLinearFilter; tintMap.generateMipmaps = true;
-  const mat = new THREE.MeshLambertMaterial({ map: grain, flatShading: true, shadowSide: THREE.DoubleSide });
+  const mat = new THREE.MeshStandardMaterial({ map: grain, flatShading: true, shadowSide: THREE.DoubleSide, roughness: 0.96 });
   mat.onBeforeCompile = sh => { // multiply the grain by the colour picture
     sh.uniforms.tintMap = { value: tintMap };
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec2 tintUv;\nvarying vec2 vTint;').replace('#include <uv_vertex>', '#include <uv_vertex>\nvTint = tintUv;');

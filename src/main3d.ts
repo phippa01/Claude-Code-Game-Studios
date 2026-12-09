@@ -11,6 +11,7 @@ import { CONFIG, tune } from './config';
 import { STEP, fmtTime, incomePerMinute } from './game/rules';
 import { clock, install, manual, params, seedFrom } from './hook';
 import { actions, down, hit, mouse, pressed } from './input';
+import { dayOf, fmtHour, hourOf } from './pit/clock';
 import { fmtCash, fmtRatio, fmtTonnes } from './pit/format';
 import { pitGuide } from './pit/guide';
 import type { PitGuide, PitMark } from './pit/guide';
@@ -24,7 +25,10 @@ import { CELL, createView } from './view3d/view';
 const TITLE = 'Ironridge Mining Co.';
 const cfg = tune as unknown as PitCfg; // read live, so the tweak panel changes the running mine
 const viewCanvas = document.getElementById('view') as HTMLCanvasElement;
-const view = createView(viewCanvas);
+// ?gfx=low draws without the finishing passes (soft corner shadows, glow): for slow machines
+const view = createView(viewCanvas, params.get('gfx') !== 'low');
+/** The hour of the day at the mine. ?hour=17.5 holds it still, for pictures and checks. */
+const hourNow = (): number => (params.has('hour') ? Number(params.get('hour')) || 0 : hourOf(pit.t, tune));
 const events: unknown[] = []; // window.game.events
 
 type Tool = 'dig' | 'dump' | 'erase';
@@ -486,7 +490,7 @@ function drawHUD(t: number): void {
     text(`${fmtTonnes(pit.prog, cfg.truck_payload_t)}`, bx + bw / 2, 35, 13, '#fff', 'center', true);
     text(`bonus ${fmtCash(cfg[ord.r])}`, bx + bw + 10, 35, 14, '#7ef08a', 'left');
   } else text('ALL CONTRACTS FILLED', ox, 30, 18, '#7ef08a', 'left', true);
-  text(fmtTime(pit.t), W - 16, 15, 13, '#b9a98f', 'right', true);
+  text(`Day ${dayOf(pit.t, tune)} · ${fmtHour(hourNow())}`, W - 16, 15, 13, '#b9a98f', 'right', true);
   text(`speed ×${ui.speed} [F]`, W - 16, 36, 14, ui.speed > 1 ? '#f2c21b' : '#c9d1d9', 'right', ui.speed > 1);
 
   // the site board, top right
@@ -581,6 +585,7 @@ function start(): void {
 }
 function step(): void {
   if (pressed('KeyM')) setMuted(!isMuted());
+  if (pressed('KeyL')) say(view.quality(!view.quality()) ? 'Graphics: fine (soft shadows and glow)' : 'Graphics: fast');
   if (scene === 'title') {
     view.cam.yaw += STEP * 0.035;
     stepPit(pit, cfg, STEP); pit.events.length = 0; // the mine behind the title keeps working
@@ -609,7 +614,7 @@ function drawFrame(): void {
   ui.hover = scene !== 'title' && mouse.over && !overUI(mouse.x, mouse.y) && !ui.drag ? pickAt(mouse.x, mouse.y) : -1;
   const chosen = scene === 'title' ? null : selected();
   const areas = { home: chosen ? areaCells(pit, chosen.m.home) : [], aim: chosen && !ui.tool && ui.hover >= 0 && pit.plan[ui.hover] ? areaCells(pit, ui.hover) : [] };
-  view.sync(pit, { time: t, survey: ui.survey, select: chosen ? ui.sel : -1, areas, hover: ui.tool || ui.hover < 0 ? ui.hover : -1, box: ui.box, loadTime: cfg.shovel_load_time, hopperSize: hopperSize(pit, cfg), yardSize: yardSize(pit, cfg), trainSize: trainSize(pit, cfg), trainTravel: cfg.train_travel, conveyorTime: cfg.conveyor_time, coalBunker: cfg.coal_bunker, steelYard: cfg.steel_yard_capacity });
+  view.sync(pit, { time: t, hour: hourNow(), survey: ui.survey, select: chosen ? ui.sel : -1, areas, hover: ui.tool || ui.hover < 0 ? ui.hover : -1, box: ui.box, loadTime: cfg.shovel_load_time, hopperSize: hopperSize(pit, cfg), yardSize: yardSize(pit, cfg), trainSize: trainSize(pit, cfg), trainTravel: cfg.train_travel, conveyorTime: cfg.conveyor_time, coalBunker: cfg.coal_bunker, steelYard: cfg.steel_yard_capacity });
   view.render();
   ctx.clearRect(0, 0, W, H);
   // the corners fall away a little, like a photograph
@@ -623,7 +628,7 @@ function drawFrame(): void {
     text('Run an open-pit iron ore mine: strip the waste, dig the ore, haul it, crush it, rail it. Then make steel.', W / 2, 190, 20, '#f6ecd8', 'center');
     text(`Click or press Enter to start`, W / 2, H - 150 + Math.sin(t * 3) * 3, 24, '#ffffff', 'center', true);
     ['Mark ground to dig and ground for waste · buy shovels and haul trucks · upgrade the plant · mine coal for the steel mill',
-      'Drag: move the view · right-drag or Q/E: turn · wheel: zoom · G: survey the orebody · F: speed · Space: pause'].forEach((l, n) => text(l, W / 2, H - 96 + n * 26, 15, '#d9ccb6', 'center'));
+      'Drag: move the view · right-drag or Q/E: turn · wheel: zoom · G: survey the orebody · F: speed · Space: pause · L: graphics fine/fast'].forEach((l, n) => text(l, W / 2, H - 96 + n * 26, 15, '#d9ccb6', 'center'));
     return;
   }
   drawHUD(t);
@@ -633,9 +638,11 @@ function drawFrame(): void {
     text('Space to carry on · you can still turn the view', W / 2, H / 2 + 30, 18, '#f6ecd8', 'center');
   }
 }
-let last = 0, acc = 0;
+let last = 0, acc = 0, slow = 0, frames = 0;
 function tick(): void {
   const now = clock.now();
+  // a machine that cannot keep up with the finishing passes goes without them
+  if (view.quality() && now > last) { slow = slow * 0.97 + (now - last) * 0.03; if (++frames > 150 && slow > 0.045) { view.quality(false); say('Graphics set to fast for this machine · L: change'); } }
   acc += Math.min(0.1, now - last); last = now;
   while (acc >= STEP) { step(); acc -= STEP; }
   drawFrame();

@@ -6,7 +6,7 @@
 import * as THREE from 'three';
 import type { Pit } from '../pit/sim';
 import { NY, PLANT } from '../pit/terrain';
-import { M, blob, box, cyl, funnel, gable, group, hash } from './kit';
+import { M, blob, box, cyl, funnel, gable, group, hash, light } from './kit';
 import { MAX_WAGONS, makeTrain } from './models';
 import { CELL, wx, wz } from './space';
 import type { ViewFrame } from './space';
@@ -54,8 +54,13 @@ function makeConveyor(ax: number, ay: number, az: number, bx: number, by: number
   };
 }
 
+/** The flood lamps on the masts: lit at night. */
+const floods: THREE.PointLight[] = [];
 /** A light mast with its lamp. */
-const mast = (x: number, z: number, h = 8): THREE.Object3D => group(box(0.18, h, 0.18, M.frame, x, h / 2, z), box(1.2, 0.22, 0.5, M.white, x, h + 0.05, z), box(1.0, 0.06, 0.36, M.lamp, x, h - 0.08, z));
+const mast = (x: number, z: number, h = 8): THREE.Object3D => {
+  const lamp = new THREE.PointLight('#ffe2a8', 0, 60, 1.5); lamp.position.set(x, h - 0.6, z); floods.push(lamp);
+  return group(box(0.18, h, 0.18, M.frame, x, h / 2, z), box(1.2, 0.22, 0.5, M.white, x, h + 0.05, z), box(1.0, 0.06, 0.36, M.lamp, x, h - 0.08, z), lamp);
+};
 /** A light vehicle: a white ute. */
 function ute(x: number, z: number, turn: number): THREE.Object3D {
   const g = group(box(1.5, 0.35, 0.7, M.white, 0, 0.42, 0), box(0.6, 0.34, 0.66, M.white, 0.1, 0.75, 0), box(0.62, 0.2, 0.68, M.glass, 0.1, 0.78, 0), box(0.04, 0.5, 0.04, M.beacon, -0.55, 0.85, 0.25));
@@ -172,7 +177,7 @@ export function makePlant(scene: THREE.Scene): { sync(p: Pit, f: ViewFrame): voi
   const hoist = group(box(0.6, 0.5, 5.6, M.steel, 0, 6.2, 0), box(0.06, 2.6, 0.06, M.dark, 0, 4.7, 0), box(1.4, 0.16, 0.5, M.steel, 0, 3.4, 0)); hoist.position.set(bayX, 0, bayZ); mill.add(hoist);
   const fire = new THREE.PointLight('#ff8a2a', 0, 34, 1.8); fire.position.set(shopX - 1.5, 2.4, shopZ + shopD / 2 + 5); mill.add(fire);
   // smoke from the stack
-  const SMOKE = 26, smoke = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 1), new THREE.MeshLambertMaterial({ color: '#f1ece4', transparent: true, opacity: 0.62, depthWrite: false }), SMOKE);
+  const SMOKE = 26, smoke = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 1), new THREE.MeshStandardMaterial({ roughness: 1, color: '#f1ece4', transparent: true, opacity: 0.62, depthWrite: false }), SMOKE);
   smoke.frustumCulled = false; smoke.renderOrder = 1; scene.add(smoke);
 
   return {
@@ -204,8 +209,9 @@ export function makePlant(scene: THREE.Scene): { sync(p: Pit, f: ViewFrame): voi
       // the steel mill
       site.visible = !p.mill; mill.visible = p.mill;
       const lit = p.millOn ? 0.75 + 0.25 * Math.sin(p.t * 9) * Math.sin(p.t * 2.3) : 0.16;
-      (M.hot as THREE.MeshBasicMaterial).color.setRGB(1.0 * lit + 0.1, 0.5 * lit * lit + 0.04, 0.12 * lit * lit);
-      fire.intensity = p.mill && p.millOn ? 70 * lit : 0;
+      (M.hot as THREE.MeshBasicMaterial).color.setRGB(1.0 * lit + 0.1, 0.5 * lit * lit + 0.04, 0.12 * lit * lit).multiplyScalar(1 + (0.5 + 1.7 * light.dark) * lit);
+      fire.intensity = p.mill && p.millOn ? (70 + 90 * light.dark) * lit : 0;
+      for (const lamp of floods) lamp.intensity = 130 * light.dark;
       bunkerCoal.visible = p.coal > 0; bunkerCoal.scale.set(1, 0.2 + 0.4 * Math.min(1, p.coal / f.coalBunker), 1);
       coalBelt.stream(p.t, p.millOn); feed.stream(p.t, p.mill && p.millOn); rollers.stream(p.t * 0.5, p.millOn);
       slabs.forEach((s, k) => { s.visible = k < Math.ceil(p.steel / f.steelYard * slabs.length); });
