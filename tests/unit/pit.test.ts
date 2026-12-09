@@ -2,10 +2,13 @@
 // Every number comes from data/config.json. Design: design/game-brief.md (3D pit).
 import { describe, expect, it } from 'vitest';
 import config from '../../data/config.json';
-import { buyShovel, buyTruck, markDig, markDump, newPit, starterMine, stepPit, stripRatio, upkeep } from '../../src/pit/sim';
+import {
+  CONTRACTS, buildMill, buyShovel, buyTruck, crusherRate, hopperSize, loadRate, loadValue, markDig, markDump, newPit, showcaseMine, starterMine, stepPit, stripRatio,
+  trainSize, upgrade, upgradeCost, upkeep, whyNotDig, yardSize,
+} from '../../src/pit/sim';
 import type { Pit, PitCfg } from '../../src/pit/sim';
 import {
-  DEPTH, DX4, DY4, NC, NX, PLANT, blockKind, cell, driveField, inGrid, makeGround, makeOre, moveTime, oreBelow, pathFrom,
+  COAL, DEPTH, DX4, DY4, NC, NX, ORE, PLANT, blockKind, cell, driveField, inGrid, makeGround, makeOre, moveTime, oreBelow, pathFrom,
   whyNotDump, whyNotMine,
 } from '../../src/pit/terrain';
 
@@ -22,7 +25,7 @@ describe('the orebody', () => {
 
   it('outcrops at the surface in a few cells and widens with depth', () => {
     const ore = makeOre(config.seed);
-    const at = (d: number): number => { let n = 0; for (let i = 0; i < NC; i++) n += ore[i * DEPTH + d]; return n; };
+    const at = (d: number): number => { let n = 0; for (let i = 0; i < NC; i++) if (ore[i * DEPTH + d] === ORE) n++; return n; };
     expect(at(0)).toBeGreaterThan(0);
     for (let d = 1; d < DEPTH; d++) expect(at(d)).toBeGreaterThan(at(d - 1));
   });
@@ -30,11 +33,26 @@ describe('the orebody', () => {
   it('reads the next block and the waste above the ore from the surface down', () => {
     const g = makeGround(config.seed);
     let outcrop = -1, buried = -1;
-    for (let i = 0; i < NC; i++) { if (outcrop < 0 && g.ore[i * DEPTH]) outcrop = i; if (buried < 0 && !g.ore[i * DEPTH] && g.ore[i * DEPTH + 1]) buried = i; }
+    for (let i = 0; i < NC; i++) { if (outcrop < 0 && g.ore[i * DEPTH] === ORE) outcrop = i; if (buried < 0 && !g.ore[i * DEPTH] && g.ore[i * DEPTH + 1] === ORE) buried = i; }
     expect(blockKind(g, outcrop)).toBe('ore');
     expect(oreBelow(g, outcrop)).toBe(0);
     expect(blockKind(g, buried)).toBe('waste');
     expect(oreBelow(g, buried)).toBe(1);
+  });
+
+  it('has a coal seam too: a small outcrop, then a wide sheet two benches thick and nothing deeper', () => {
+    const ore = makeOre(config.seed);
+    const at = (d: number): number => { let n = 0; for (let i = 0; i < NC; i++) if (ore[i * DEPTH + d] === COAL) n++; return n; };
+    expect(at(0)).toBeGreaterThan(0);
+    expect(at(1)).toBeGreaterThan(at(0) * 5);
+    expect(at(2)).toBeGreaterThan(at(0) * 5);
+    expect(at(3)).toBe(0);
+    const g = makeGround(config.seed);
+    let seam = -1;
+    for (let i = 0; i < NC; i++) if (seam < 0 && !g.ore[i * DEPTH] && g.ore[i * DEPTH + 1] === COAL) seam = i;
+    expect(blockKind(g, seam)).toBe('waste');
+    expect(oreBelow(g, seam, COAL)).toBe(1);
+    expect(oreBelow(g, seam)).toBe(-1);
   });
 });
 
@@ -135,7 +153,7 @@ describe('the mine running', () => {
     starterMine(p, cfg, 4);
     run(p, 300);
     const onTrucks = p.trucks.filter(t => t.load === 'ore').length;
-    expect(p.moved.ore).toBe(onTrucks + p.hopper + p.stock + p.shipped);
+    expect(p.moved.ore).toBe(onTrucks + p.hopper + p.belt.length + p.stock + p.shipped);
   });
 
   it('fills the first contract within ten minutes with one shovel and three trucks', () => {
@@ -153,5 +171,150 @@ describe('the mine running', () => {
       return { money: p.money, moved: p.moved, shipped: p.shipped, h: Array.from(p.h), trucks: p.trucks.map(t => [t.x, t.y, t.s, t.st, t.load]) };
     };
     expect(play()).toEqual(play());
+  });
+});
+
+describe('the conveyor', () => {
+  it('carries each crushed load for its travel time before it reaches the stockyard', () => {
+    const p = newPit(cfg, config.seed);
+    p.hopper = 1;
+    run(p, 1 / crusherRate(p, cfg) + 0.1);
+    expect([p.hopper, p.belt.length, p.stock]).toEqual([0, 1, 0]);
+    run(p, cfg.conveyor_time);
+    expect([p.belt.length, p.stock]).toEqual([0, 1]);
+  });
+
+  it('stops the crusher when the stockyard and the loads on their way would overfill it', () => {
+    const p = newPit(cfg, config.seed);
+    p.stock = yardSize(p, cfg) - 1; p.hopper = 3;
+    p.train.t = -1e9; // no train comes
+    run(p, 60);
+    expect(p.stock).toBe(yardSize(p, cfg));
+    expect(p.hopper).toBe(2);
+  });
+});
+
+describe('upgrades', () => {
+  it('cost more at each level and stop at the top one', () => {
+    const p = newPit(cfg, config.seed);
+    p.money = 1e9;
+    expect(upgradeCost(p, cfg, 'crusher')).toBe(cfg.cost_crusher_upgrade);
+    expect(upgrade(p, cfg, 'crusher')).toBe('');
+    expect(upgradeCost(p, cfg, 'crusher')).toBe(cfg.cost_crusher_upgrade * cfg.upgrade_cost_growth);
+    for (let l = 2; l < cfg.upgrade_max_level; l++) upgrade(p, cfg, 'crusher');
+    expect(upgradeCost(p, cfg, 'crusher')).toBe(Infinity);
+    expect(upgrade(p, cfg, 'crusher')).not.toBe('');
+  });
+
+  it('are refused without the cash, and take it when bought', () => {
+    const p = newPit(cfg, config.seed);
+    p.money = cfg.cost_yard_upgrade - 1;
+    expect(upgrade(p, cfg, 'yard')).toContain('cash');
+    p.money = cfg.cost_yard_upgrade;
+    expect(upgrade(p, cfg, 'yard')).toBe('');
+    expect(p.money).toBe(0);
+  });
+
+  it('make each stage bigger by the gain: crusher rate and hopper, stockyard, train and loading rate', () => {
+    const p = newPit(cfg, config.seed);
+    p.money = 1e9;
+    const before = { rate: crusherRate(p, cfg), hopper: hopperSize(p, cfg), yard: yardSize(p, cfg), train: trainSize(p, cfg), load: loadRate(p, cfg) };
+    for (const s of ['crusher', 'yard', 'loadout'] as const) upgrade(p, cfg, s);
+    expect(crusherRate(p, cfg)).toBeCloseTo(before.rate * cfg.upgrade_gain, 9);
+    expect(hopperSize(p, cfg)).toBe(Math.round(before.hopper * cfg.upgrade_gain));
+    expect(yardSize(p, cfg)).toBe(Math.round(before.yard * cfg.upgrade_gain));
+    expect(trainSize(p, cfg)).toBe(Math.round(before.train * cfg.upgrade_gain));
+    expect(loadRate(p, cfg)).toBeCloseTo(before.load * cfg.upgrade_gain, 9);
+  });
+});
+
+describe('coal and the steel mill', () => {
+  /** A cell of the coal outcrop. */
+  const coalCell = (p: Pit): number => { for (let i = 0; i < NC; i++) if (blockKind(p, i) === 'coal') return i; return -1; };
+
+  it('leaves coal in the ground until there is a mill to take it', () => {
+    const p = newPit(cfg, config.seed), i = coalCell(p);
+    expect(whyNotDig(p, i)).toContain('steel mill');
+    p.money = cfg.cost_steel_mill;
+    expect(buildMill(p, cfg)).toBe('');
+    expect(whyNotDig(p, i)).toBe('');
+    expect(buildMill(p, cfg)).not.toBe('');
+  });
+
+  it('calls for coal from a bunker half empty until it would be full, so shovels do not bury the mill in it', () => {
+    const p = newPit(cfg, config.seed), i = coalCell(p);
+    p.money = cfg.cost_steel_mill; buildMill(p, cfg);
+    p.coal = cfg.coal_bunker;
+    run(p, 0.1);
+    expect(whyNotDig(p, i)).toContain('bunker full');
+    p.coal = Math.floor(cfg.coal_bunker / 2) + 1;
+    run(p, 0.1);
+    expect(whyNotDig(p, i)).toContain('bunker full'); // not yet: the call waits for half empty
+    p.coal = Math.floor(cfg.coal_bunker / 2);
+    run(p, 0.1);
+    expect(whyNotDig(p, i)).toBe('');
+  });
+
+  it('charges for the mill to build and to run', () => {
+    const p = newPit(cfg, config.seed);
+    expect(buildMill(p, cfg)).toContain('cash');
+    p.money = cfg.cost_steel_mill + 5;
+    buildMill(p, cfg);
+    expect(p.money).toBe(5);
+    expect(upkeep(p, cfg)).toBe(cfg.upkeep_plant + cfg.upkeep_steel_mill);
+  });
+
+  it('turns ore and coal into steel at the recipe, and stops when either runs out', () => {
+    const p = newPit(cfg, config.seed);
+    p.money = cfg.cost_steel_mill; buildMill(p, cfg);
+    p.train.t = -1e9; // no train comes
+    p.stock = cfg.steel_ore_loads * 3; p.coal = cfg.steel_coal_loads * 2;
+    run(p, 3 / cfg.steel_rate + 5);
+    expect(p.steel).toBe(2);
+    expect(p.stock + p.millOre).toBe(cfg.steel_ore_loads);
+    expect(p.coal).toBe(0);
+    expect(p.millOn).toBe(false);
+  });
+
+  it('puts steel on the train first, at the steel price', () => {
+    const p = newPit(cfg, config.seed);
+    p.steel = 2; p.stock = 3; p.train.t = cfg.train_interval;
+    const cash = p.money;
+    run(p, cfg.train_travel + 5 / loadRate(p, cfg) + 2);
+    expect([p.steelShipped, p.shipped]).toEqual([2, 3]);
+    const costs = p.money - cash - 2 * loadValue(cfg, 'steel') - 3 * loadValue(cfg, 'ore') - cfg.contract1_reward * 0;
+    expect(costs).toBeLessThan(0); // only running costs came off
+    expect(costs).toBeGreaterThan(-cfg.upkeep_plant * 60);
+  });
+
+  it('counts steel on an ore contract as the ore that went into it, so the mill cannot stall the contract', () => {
+    const p = newPit(cfg, config.seed);
+    p.steel = 2; p.stock = 3; p.train.t = cfg.train_interval;
+
+    run(p, cfg.train_travel + 5 / loadRate(p, cfg) + 2);
+
+    expect(p.prog).toBe(3 + 2 * cfg.steel_ore_loads);
+  });
+
+  it('counts only steel on the steel contract', () => {
+    const p = newPit(cfg, config.seed);
+    p.order = CONTRACTS.length - 1;
+    p.steel = 2; p.stock = 3; p.train.t = cfg.train_interval;
+
+    run(p, cfg.train_travel + 5 / loadRate(p, cfg) + 2);
+
+    expect(p.prog).toBe(2);
+  });
+
+  it('mines coal and ships steel from a mine with a mill and both pits marked', () => {
+    const p = newPit(cfg, config.seed);
+    showcaseMine(p, cfg);
+    run(p, 600);
+    expect(p.moved.coal).toBeGreaterThan(0);
+    expect(p.made).toBeGreaterThan(0);
+    expect(p.steelShipped).toBeGreaterThan(0);
+    const onTrucks = (k: string): number => p.trucks.filter(t => t.load === k).length;
+    expect(p.moved.coal).toBe(onTrucks('coal') + p.coal + p.made * cfg.steel_coal_loads);
+    expect(p.moved.ore).toBe(onTrucks('ore') + p.hopper + p.belt.length + p.stock + p.millOre + p.shipped + p.made * cfg.steel_ore_loads);
   });
 });

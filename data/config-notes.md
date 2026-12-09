@@ -73,3 +73,17 @@ Running costs ($ per second, charged whether busy or idle: an idle machine bleed
 - `cam_pan_speed`: world units/s the 3D view moves on WASD at the opening zoom
 - `demo_trucks`, `demo_seconds`: the trucks the ready-made mine has (`?demo=1`, and behind the title), and how long `?demo=1` has run when it opens
 - `title_seconds`: how long the mine behind the title has been working when the page opens
+- `contract4_loads`, `contract4_reward`: the steel contract: loads of steel to ship and the $ bonus
+- `dump_lift_wait`: s of extra driving a truck will accept to tip on a dump cell one lift lower
+- `conveyor_time`: s a load of crushed ore rides the conveyor from the ROM crusher to the stockyard
+- `cost_crusher_upgrade`, `cost_yard_upgrade`, `cost_loadout_upgrade`: $ for level 2 of the ROM crusher, the stockyard and the train load-out
+- `upgrade_cost_growth`: each further level costs this many times the one before
+- `upgrade_gain`: each level multiplies the stage's size by this (crusher: rate and hopper; stockyard: capacity; load-out: loading rate and train size)
+- `upgrade_max_level`: the top level of each stage
+- `price_steel_t`: $ per tonne of steel on the train
+- `cost_steel_mill`: $ to build the steel mill; `upkeep_steel_mill`: $ per second once built
+- `steel_ore_loads`, `steel_coal_loads`: loads of crushed ore and of coal that make one load of steel (steel railed on an ore contract counts as the ore that went into it)
+- `steel_rate`: loads of steel the mill makes a second when it has both
+- `steel_yard_capacity`: loads of steel that wait for a train before the mill stops
+- `coal_bunker`: loads of coal the mill's bunker holds
+- `steel_ore_bin`: loads of crushed ore the mill's feed bin holds; it fills from the stockyard before the train loads

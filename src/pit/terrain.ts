@@ -1,27 +1,42 @@
 // The ground of the open pit: a block model. The map is a grid of cells; each cell's surface
 // sits at a bench level (0 is the natural ground, -1 one bench down, +1 one lift of a waste
-// dump up). Under the ground every block is waste rock or iron ore. No browser in here.
-// Design: design/game-brief.md (3D pit: benches, strip ratio, haul to crusher and dump).
+// dump up). Under the ground every block is waste rock, iron ore or coal. No browser in here.
+// Design: design/game-brief.md (3D pit: benches, strip ratio, haul to crusher, mill and dump).
 
 /** The map in cells, and how many benches deep the block model goes. */
-export const NX = 48, NY = 40, NC = NX * NY, DEPTH = 6;
+export const NX = 64, NY = 48, NC = NX * NY, DEPTH = 6;
 /** The four neighbours of a cell: east, south, west, north. */
 export const DX4 = [1, 0, -1, 0], DY4 = [0, 1, 0, -1];
 
 /** What a truckload is. */
-export type Kind = 'ore' | 'waste';
+export type Kind = 'ore' | 'coal' | 'waste';
+/** What a block of the model holds: the numbers in Ground.ore. */
+export const WASTE = 0, ORE = 1, COAL = 2;
 
-/** The fixed plant on the east side: where trucks tip, where machines arrive, the rail line. */
+/**
+ * The fixed plant on the east side, in cells. Ore runs west to east: trucks tip at the ROM
+ * crusher, a conveyor carries crushed ore to the stockyard, and a second one carries it from
+ * there to the load-out over the rail line. The steel mill's site is north of that line.
+ */
 export const PLANT = {
   /** The cell a truck stands on to tip into the ROM crusher. */
-  tip: { x: 37, y: 18 },
-  /** Where bought machines arrive. */
-  yard: { x: 36, y: 22 },
-  crusher: { x: 38, y: 17, w: 2, h: 2 },
-  stockpile: { x: 41, y: 17, w: 2, h: 2 },
-  railX: 45,
+  tip: { x: 45, y: 23 },
+  crusher: { x: 46, y: 22, w: 2, h: 2 },
+  /** The stockyard: crushed ore in piles, between the two conveyors. */
+  stockpile: { x: 53, y: 19, w: 3, h: 8 },
+  /** The row the conveyors and the load-out sit on. */
+  lineY: 23,
+  railX: 60,
+  /** The steel mill's site, and the cell a truck stands on to tip coal into its bunker. */
+  mill: { x: 50, y: 10, w: 6, h: 5 },
+  coalTip: { x: 49, y: 12 },
+  /** The row the steel leaves the mill on, to its bay by the track. */
+  steelY: 17,
+  /** Where bought machines arrive, and the workshop beside it. */
+  yard: { x: 46, y: 30 },
+  workshop: { x: 48, y: 30, w: 4, h: 3 },
   /** Ground kept clear for the plant: no digging or dumping. */
-  apron: { x: 34, y: 14, w: 12, h: 10 },
+  apron: { x: 43, y: 8, w: 17, h: 27 },
 };
 
 /** The values the ground's rules read from data/config.json. */
@@ -37,7 +52,7 @@ export interface GroundCfg {
 export interface Ground {
   /** Each cell's surface level in benches. */
   h: Int8Array;
-  /** The block model: 1 where the block at [cell * DEPTH + depth] is ore. */
+  /** The block model: what the block at [cell * DEPTH + depth] holds (WASTE, ORE or COAL). */
   ore: Uint8Array;
   /** Buildings and track: nothing drives, digs or dumps here. */
   solid: Uint8Array;
@@ -62,20 +77,23 @@ export function makeRng(seed: number): () => number {
 }
 
 /**
- * The orebody: a lens that outcrops in a few cells at the surface and widens with depth, so
- * the richest ore is deepest and under the most waste. The same seed gives the same body.
+ * The block model. The iron orebody is a lens that outcrops in a few cells at the surface and
+ * widens with depth, so the richest ore is deepest and under the most waste. The coal is a
+ * seam: a small outcrop to the north-west, then a wide, thin sheet one and two benches down,
+ * so it is shallow ground with little waste over it. The same seed gives the same ground.
  */
 export function makeOre(seed: number): Uint8Array {
   const rng = makeRng(seed), ore = new Uint8Array(NC * DEPTH);
-  const cx0 = 17 + Math.floor(rng() * 4), cy0 = 18 + Math.floor(rng() * 4);
-  for (let d = 0; d < DEPTH; d++) {
-    const rx = d === 0 ? 1.6 : 2.4 + 1.3 * d, ry = d === 0 ? 1.3 : 1.9 + 1.0 * d;
-    const cx = cx0 + 0.6 * d, cy = cy0 - 0.3 * d;
+  const lens = (what: number, d: number, cx: number, cy: number, rx: number, ry: number): void => {
     for (let y = 1; y < NY - 1; y++) for (let x = 1; x < NX - 1; x++) {
       const e = ((x - cx) / rx) ** 2 + ((y - cy) / ry) ** 2 + (rng() - 0.5) * 0.35;
-      if (e < 1) ore[cell(x, y) * DEPTH + d] = 1;
+      if (e < 1 && !ore[cell(x, y) * DEPTH + d]) ore[cell(x, y) * DEPTH + d] = what;
     }
-  }
+  };
+  const cx0 = 20 + Math.floor(rng() * 4), cy0 = 27 + Math.floor(rng() * 4);
+  for (let d = 0; d < DEPTH; d++) lens(ORE, d, cx0 + 0.6 * d, cy0 - 0.3 * d, d === 0 ? 1.6 : 2.4 + 1.3 * d, d === 0 ? 1.3 : 1.9 + 1.0 * d);
+  const kx = 15 + Math.floor(rng() * 4), ky = 8 + Math.floor(rng() * 2);
+  lens(COAL, 0, kx, ky, 2.3, 1.3); lens(COAL, 1, kx + 0.5, ky, 8, 4.4); lens(COAL, 2, kx + 1.5, ky + 0.3, 9.5, 5);
   return ore;
 }
 
@@ -85,12 +103,13 @@ export function makeGround(seed: number): Ground {
   const fill = (a: Uint8Array, r: { x: number; y: number; w: number; h: number }): void => {
     for (let j = 0; j < r.h; j++) for (let i = 0; i < r.w; i++) if (inGrid(r.x + i, r.y + j)) a[cell(r.x + i, r.y + j)] = 1;
   };
-  fill(g.keep, PLANT.apron); fill(g.solid, PLANT.crusher); fill(g.solid, PLANT.stockpile);
+  fill(g.keep, PLANT.apron);
+  for (const r of [PLANT.crusher, PLANT.stockpile, PLANT.mill, PLANT.workshop]) fill(g.solid, r);
   for (let y = 0; y < NY; y++) { g.solid[cell(PLANT.railX, y)] = 1; for (let x = PLANT.railX; x < NX; x++) g.keep[cell(x, y)] = 1; }
   for (let x = 0; x < NX; x++) { g.keep[cell(x, 0)] = 1; g.keep[cell(x, NY - 1)] = 1; }
   for (let y = 0; y < NY; y++) { g.keep[cell(0, y)] = 1; g.keep[cell(NX - 1, y)] = 1; }
-  // no ore under the plant
-  for (let i = 0; i < NC; i++) if (g.keep[i]) for (let d = 0; d < DEPTH; d++) g.ore[i * DEPTH + d] = 0;
+  // nothing to mine under the plant
+  for (let i = 0; i < NC; i++) if (g.keep[i]) for (let d = 0; d < DEPTH; d++) g.ore[i * DEPTH + d] = WASTE;
   return g;
 }
 
@@ -98,12 +117,18 @@ export function makeGround(seed: number): Ground {
 export function blockKind(g: Ground, i: number): Kind {
   const h = g.h[i];
   if (h > 0 || h <= -DEPTH) return 'waste';
-  return g.ore[i * DEPTH - h] ? 'ore' : 'waste';
+  const v = g.ore[i * DEPTH - h];
+  return v === ORE ? 'ore' : v === COAL ? 'coal' : 'waste';
 }
 
-/** Benches of waste above the first ore under this cell: 0 when ore is next, -1 when there is none. */
-export function oreBelow(g: Ground, i: number): number {
-  for (let d = Math.max(0, -g.h[i]); d < DEPTH; d++) if (g.ore[i * DEPTH + d]) return d - Math.max(0, -g.h[i]);
+/**
+ * Benches of other ground above the first ore (or, with what = COAL, coal) under this cell:
+ * 0 when it is the next block, -1 when there is none.
+ */
+export function oreBelow(g: Ground, i: number, what: number = ORE): number {
+  const top = Math.max(0, -g.h[i]);
+  if (g.h[i] > 0) return -1;
+  for (let d = top; d < DEPTH; d++) if (g.ore[i * DEPTH + d] === what) return d - top;
   return -1;
 }
 

@@ -4,13 +4,13 @@
 import type { Guide, GuideStep } from '../game/guide';
 
 /** A place the pit's guide points at. main3d.ts turns it into a position. */
-export type PitMark = 'outcrop' | 'dumpSite' | 'pit' | 'plant';
+export type PitMark = 'outcrop' | 'dumpSite' | 'pit' | 'plant' | 'coal' | 'mill';
 
 /** What the guide needs to know about the mine. */
 export interface PitFacts {
   order: number;
   won: boolean;
-  /** Tonnes of ore to ship for the contract, as text. */
+  /** Tonnes to ship for the contract (ore, or steel on the last one), as text. */
   need: string;
   /** Ore that shows at the surface is inside the ground marked to dig, or ore has been dug. */
   digMarked: boolean;
@@ -24,10 +24,18 @@ export interface PitFacts {
   shovelBusy: number;
   /** Waste moved for each load of ore, as text. */
   strip: string;
+  /** Levels bought across the crusher, the stockyard and the load-out. */
+  upgrades: number;
+  /** The steel mill is built. */
+  mill: boolean;
+  /** Coal is inside the ground marked to dig, or coal has been dug. */
+  coalMarked: boolean;
+  /** How many times an ore load's price a steel load sells for, as text. */
+  steelWorth: string;
 }
 
 /** How many jobs the pit's guide has. */
-export const PIT_JOBS = 3;
+export const PIT_JOBS = 4;
 
 /** A guide card whose marks are places in the pit. */
 export type PitGuide = Omit<Guide, 'marks' | 'steps'> & { marks: PitMark[]; steps: (Omit<GuideStep, 'marks'> & { marks: PitMark[] })[] };
@@ -63,15 +71,26 @@ export function pitGuide(f: PitFacts): PitGuide {
       then: `Ship ${f.need} of ore.`, thenTool: null,
       why: ['A wall can only step down one bench at a time, so a deeper pit', `must be a wider one. Your strip ratio (waste per ore) is ${f.strip}.`],
     };
-  } else {
+  } else if (f.order === 2) {
     job = {
       job: 3, title: 'MATCH THE FLEET',
       steps: [
         step('Run a second SHOVEL [4]', f.shovels >= 2, 'shovel'),
         step('Add HAUL TRUCKS [5] until a shovel is busy 3/4 of the time', f.shovelBusy >= 0.75, 'truck'),
+        step('Open PLANT [8] and upgrade the stage that holds the mine back', f.upgrades > 0, 'plant', ['plant']),
       ],
       then: `Ship ${f.need} of ore. Sell trucks [6] if they queue.`, thenTool: null,
-      why: match,
+      why: ['A mine moves only as fast as its slowest stage: the shovels,', 'the trucks, the crusher, the stockyard or the train.'],
+    };
+  } else {
+    job = {
+      job: 4, title: 'MAKE STEEL',
+      steps: [
+        step('Open PLANT [8] and build the STEEL MILL', f.mill, 'plant', ['mill']),
+        step('Press G: teal is coal. MARK DIG [1] a box over the coal seam', f.coalMarked, 'dig', ['coal']),
+      ],
+      then: `Ship ${f.need} of steel. The mill takes its ore from the stockyard.`, thenTool: null,
+      why: [`Two loads of ore and one of coal make a load of steel worth ${f.steelWorth}`, 'a load of ore: the money is in what you make from the ore.'],
     };
   }
   const current = job.steps.findIndex(s => !s.done);

@@ -11,7 +11,7 @@ const NEED = '2,000 t', STRIP = '1.5 : 1';
 function fresh(over: Partial<PitFacts> = {}): PitFacts {
   return {
     order: 0, won: false, need: NEED, digMarked: false, dumpMarked: false, shovels: 0, trucks: 0,
-    surveySeen: false, depth: 0, shovelBusy: 0, strip: STRIP, ...over,
+    surveySeen: false, depth: 0, shovelBusy: 0, strip: STRIP, upgrades: 0, mill: false, coalMarked: false, steelWorth: '5 times', ...over,
   };
 }
 
@@ -69,7 +69,28 @@ describe('the pit guide', () => {
 
     expect(short.job).toBe(3);
     expect([short.current, short.tool]).toEqual([1, 'truck']);
-    expect(matched.current).toBe(-1);
+    expect([matched.current, matched.tool]).toEqual([2, 'plant']); // the fleet is matched: now the plant
+  });
+
+  it('asks for a plant upgrade on contract 3, pointing at the plant', () => {
+    const before = pitGuide(fresh({ order: 2, shovels: 2, trucks: 6, shovelBusy: 0.75 }));
+    const after = pitGuide(fresh({ order: 2, shovels: 2, trucks: 6, shovelBusy: 0.75, upgrades: 1 }));
+
+    expect(before.marks).toEqual(['plant']);
+    expect(after.current).toBe(-1);
+  });
+
+  it('asks for the steel mill and then the coal on the last contract', () => {
+    const none = pitGuide(fresh({ order: 3 }));
+    const built = pitGuide(fresh({ order: 3, mill: true }));
+    const mining = pitGuide(fresh({ order: 3, mill: true, coalMarked: true }));
+
+    expect(none.job).toBe(PIT_JOBS);
+    expect([none.current, none.tool, none.marks]).toEqual([0, 'plant', ['mill']]);
+    expect([built.current, built.tool, built.marks]).toEqual([1, 'dig', ['coal']]);
+    expect(mining.current).toBe(-1);
+    expect(mining.then).toContain('steel');
+    expect(mining.why.join(' ')).toContain('5 times');
   });
 
   it('ends on the last job with no steps left when every contract is filled', () => {
