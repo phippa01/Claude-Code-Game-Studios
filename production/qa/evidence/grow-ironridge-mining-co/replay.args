@@ -1,0 +1,2 @@
+stop	3600
+log	Enter wait:0.5 click:788,290 wait:0.3 click:788,290 wait:0.3 click:788,290 wait:0.3 click:788,290 wait:0.5 Digit1 wait:0.2 click:765,244 wait:0.3 Digit2 wait:0.2 click:811,267 wait:0.1 click:834,267 wait:0.1 click:856,267 wait:0.1 click:879,267 wait:0.1 click:902,267 wait:0.1 click:925,267 wait:0.1 click:948,267 wait:0.1 click:970,267 wait:0.2 KeyQ wait:45

@@ -1,0 +1,199 @@
+browser	/usr/bin/google-chrome
+time	2026-12-09 01:24:20
+render	cheap
+ua	HeadlessChrome/158.0.0.0
+scene	0	title
+state	0	title	{"t":0,"score":0,"gained":"","money":250,"res":{"0":0,"1":0,"2":0,"3":0,"4":0,"5":0,"6":0,"7":0,"8":0,"9":0,"10":0,"11":0,"12":0,"13":0,"14":0,"15":0,"16":0,"17":0,"18":0,"19":0,"20":0,"21":0,"22":0,"
+scene	1	play
+state	1	play	{"t":0,"score":0,"gained":"","money":250,"res":{"0":0,"1":0,"2":0,"3":0,"4":0,"5":0,"6":0,"7":0,"8":0,"9":0,"10":0,"11":0,"12":0,"13":0,"14":0,"15":0,"16":0,"17":0,"18":0,"19":0,"20":0,"21":0,"22":0,"
+playinput	34	click:788,290
+frame	3481	9ec57551
+frame	3482	7c91a489
+frame	3483	20585d24
+frame	3484	6fe519f7
+frame	3485	656d6ee0
+frame	3486	b9d56b57
+frame	3487	2d6fe4dc
+frame	3488	4e81ee3f
+frame	3489	50532c8a
+frame	3490	8d4a1174
+frame	3491	67e8d328
+frame	3492	6424fd57
+frame	3493	e177d060
+frame	3494	8a1cbd99
+frame	3495	912697a7
+frame	3496	394c1168
+frame	3497	ea7cd253
+frame	3498	91c29e49
+frame	3499	4f0b2ff2
+frame	3500	7edeeb3b
+frame	3501	aed5df60
+frame	3502	e7fc8393
+frame	3503	6d83e504
+frame	3504	8a96537
+frame	3505	2f2cbc44
+frame	3506	2fff07d0
+frame	3507	e0621def
+frame	3508	2ca0a071
+frame	3509	d24dbb05
+frame	3510	5e1ffe62
+frame	3511	af9ea62e
+frame	3512	91bc4b92
+frame	3513	d99fe418
+frame	3514	151e0814
+frame	3515	9d2b9d83
+frame	3516	1a770e19
+frame	3517	7ffe7caa
+frame	3518	972ac171
+frame	3519	255b856a
+frame	3520	2d9317c
+frame	3521	ab60c32
+frame	3522	76ee79
+frame	3523	ba9c2ce0
+frame	3524	4b945a78
+frame	3525	da6b0832
+frame	3526	38a0da44
+frame	3527	8abf9566
+frame	3528	d336249
+frame	3529	d2e85fcc
+frame	3530	cd289f3c
+frame	3531	e572400e
+frame	3532	c1d5e0b8
+frame	3533	e5f6f482
+frame	3534	938dd8df
+frame	3535	fef6af0d
+frame	3536	ce5b2851
+frame	3537	bd77b335
+frame	3538	5a6ff6e1
+frame	3539	1edd1cea
+frame	3540	2000caf9
+frame	3541	9d14d737
+frame	3542	e2a29d09
+frame	3543	6cdf95dc
+frame	3544	11444c1
+frame	3545	c1d906b
+frame	3546	ed983ecd
+frame	3547	83bb767
+frame	3548	aff37bcb
+frame	3549	35c0e9fd
+frame	3550	8ce58738
+frame	3551	852c0a76
+frame	3552	29ce5bfc
+frame	3553	7f3714c9
+frame	3554	dbbca550
+frame	3555	c38eea37
+frame	3556	67a5cf49
+frame	3557	fb022e3
+frame	3558	38b72bb4
+frame	3559	792bd20
+frame	3560	af5a9c28
+frame	3561	2477ac52
+frame	3562	f7b2dfc3
+frame	3563	4e76541
+frame	3564	c4f8d390
+frame	3565	ae299450
+frame	3566	a1c34b9a
+frame	3567	a6bca399
+frame	3568	40142353
+frame	3569	63eb5c06
+frame	3570	c4afc178
+frame	3571	63396e52
+frame	3572	a2dc60b6
+frame	3573	3222bf30
+frame	3574	4ceb11b3
+frame	3575	b5c77a4c
+frame	3576	c683cad8
+frame	3577	4a86e274
+frame	3578	b05f2553
+frame	3579	d0954145
+frame	3580	1dae18e3
+frame	3581	2b1a62c7
+frame	3582	4b7f9f6
+frame	3583	8b7b9064
+frame	3584	793ea097
+frame	3585	bd41bcf6
+frame	3586	838597cb
+frame	3587	9bd5bb2e
+frame	3588	1b0432ec
+frame	3589	864c29fe
+frame	3590	26e9b956
+frame	3591	3ec13daa
+frame	3592	7a57766c
+frame	3593	6c19a03b
+frame	3594	6386f304
+frame	3595	d2d258f3
+frame	3596	68d1a318
+frame	3597	1a88ffcd
+frame	3598	df97ed6d
+frame	3599	490eda56
+frame	3600	ffd8ef1f
+state	3600	play	{"t":59.98,"score":0,"gained":"","money":523.37,"res":{"0":0,"1":0,"2":0,"3":0,"4":0,"5":0,"6":0,"7":0,"8":0,"9":0,"10":0,"11":0,"12":0,"13":0,"14":0,"15":0,"16":0,"17":0,"18":0,"19":0,"20":0,"21":0,"
+digits	log	18px "Trebuchet MS", "Segoe UI", Verdana, sans-serif	proportional	4.307
+digits	log	bold 26px "Trebuchet MS", "Segoe UI", Verdana, sans-serif	proportional	6.373
+digits	log	bold 22px "Trebuchet MS", "Segoe UI", Verdana, sans-serif	proportional	5.393
+digits	log	14px "Trebuchet MS", "Segoe UI", Verdana, sans-serif	proportional	3.35
+digits	log	bold 13px "Trebuchet MS", "Segoe UI", Verdana, sans-serif	proportional	3.187
+digits	log	bold 18px "Trebuchet MS", "Segoe UI", Verdana, sans-serif	proportional	4.412
+digits	log	13px "Trebuchet MS", "Segoe UI", Verdana, sans-serif	proportional	3.11
+digits	log	bold 16px "Trebuchet MS", "Segoe UI", Verdana, sans-serif	proportional	3.922
+digits	log	16px "Trebuchet MS", "Segoe UI", Verdana, sans-serif	proportional	3.828
+digits	log	bold 24px "Trebuchet MS", "Segoe UI", Verdana, sans-serif	proportional	5.883
+loop	log	none	no loop() step was marked
+first	log	none	no state.beat
+pressure	none	the game set no number state.margin in play
+steptime	3600	0.008	2.200
+frametime	60	11.1	71.7	60	1	1
+done	3600	play	stop	60.0	3656
+measured	1280x720
+text	play	canvas	1157,287,1184,296	18.0	9.93	inside	RAIL
+text	play	canvas	1152,300,1188,310	18.0	9.93	inside	DOCK
+text	play	canvas	1153,236,1183,252	24.0	11.10	inside	+$2
+text	play	canvas	22,9,58,20	19.5	8.09	inside	CASH
+text	play	canvas	23,20,89,45	37.5	13.11	inside	$523
+text	play	canvas	200,9,285,21	19.5	8.14	inside	PROFIT / MIN
+text	play	canvas	201,22,257,44	31.5	13.01	inside	+$49
+text	play	canvas	330,26,496,42	22.5	11.69	inside	in $58 · running costs $9
+text	play	canvas	610,8,699,19	19.5	8.09	inside	ORDER 2 OF 4
+text	play	canvas	610,25,788,43	27.0	18.56	inside	Ship 60 crushed ore
+text	play	canvas	901,28,938,40	19.5	15.21	inside	0 / 60
+text	play	canvas	1031,26,1116,40	22.5	13.01	inside	reward $500
+text	play	canvas	1235,9,1264,20	19.5	8.07	inside	0:59
+text	play	canvas	1220,29,1264,41	22.5	12.02	inside	steel 0
+text	play	canvas	283,67,1001,83	24.0	16.11	inside	Trucks unlocked! Build a ROM CRUSHER [6]. Belt its crushed o
+text	play	canvas	1126,397,1155,409	22.5	11.18	inside	Belt
+text	play	canvas	1127,417,1254,430	22.5	15.14	inside	282 items/min max
+text	play	canvas	1127,437,1197,449	22.5	15.02	inside	R rotates it
+text	play	canvas	263,613,1018,628	22.5	13.30	inside	R rotate · right-click: pick up (full refund) · Q: put tool 
+text	play	canvas	60,647,67,657	19.5	9.11	inside	1
+text	play	canvas	103,657,172,669	22.5	13.05	inside	Excavator
+text	play	canvas	103,676,130,690	22.5	10.72	inside	$60
+text	play	canvas	105,693,154,706	19.5	7.48	inside	-$9/min
+text	play	canvas	207,647,215,657	19.5	9.11	inside	2
+text	play	canvas	251,657,278,669	22.5	13.05	inside	Belt
+text	play	canvas	251,676,293,690	22.5	10.72	inside	$2/tile
+text	play	canvas	355,647,363,658	19.5	9.11	inside	3
+text	play	canvas	399,657,484,672	22.5	13.05	inside	Loading Bay
+text	play	canvas	399,676,426,690	22.5	10.72	inside	$80
+text	play	canvas	401,693,450,706	19.5	7.48	inside	-$3/min
+text	play	canvas	503,647,511,657	19.5	9.11	inside	4
+text	play	canvas	547,657,616,669	22.5	13.05	inside	Haul Road
+text	play	canvas	547,676,589,690	22.5	10.72	inside	$2/tile
+text	play	canvas	651,647,659,658	19.5	9.11	inside	5
+text	play	canvas	695,657,770,669	22.5	13.05	inside	Haul Truck
+text	play	canvas	695,676,731,690	22.5	10.72	inside	$120
+text	play	canvas	697,693,755,706	19.5	7.48	inside	-$15/min
+text	play	canvas	799,647,807,658	19.5	9.11	inside	6
+text	play	canvas	843,657,935,669	22.5	13.05	inside	ROM Crusher
+text	play	canvas	843,676,879,690	22.5	10.72	inside	$250
+text	play	canvas	845,693,903,706	19.5	7.48	inside	-$24/min
+text	play	canvas	947,647,955,657	19.5	9.11	inside	7
+text	play	canvas	991,657,1053,669	22.5	4.15	inside	Steel Mill
+text	play	canvas	992,678,1054,689	19.5	5.67	inside	unlocks at
+text	play	canvas	991,694,1037,705	19.5	9.66	inside	order 2
+text	play	canvas	1095,647,1103,658	19.5	9.11	inside	8
+text	play	canvas	1139,657,1189,671	22.5	4.15	inside	Splitter
+text	play	canvas	1140,678,1202,689	19.5	5.67	inside	unlocks at
+text	play	canvas	1139,694,1185,705	19.5	9.66	inside	order 3
+screen	3600	play	21b53197	drawn
+uncaught	0
+shot	/tmp/tmp.m42OiIVoUb/again.png	494292
