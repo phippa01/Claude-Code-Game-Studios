@@ -68,6 +68,8 @@ export const sfx = {
   tip() { tone(70, 0.5, 'sawtooth', 0.12, -30); },
   order() { [523, 659, 784, 1046].forEach((f, i) => setTimeout(() => tone(f, 0.18, 'square', 0.14), i * 110)); },
   nope() { tone(120, 0.12, 'square', 0.12, -40); },
+  /** A breakdown: three falling beeps. */
+  alarm() { [0, 170, 340].forEach(d => setTimeout(() => tone(640, 0.12, 'square', 0.11, -200), d)); },
   drill() { tone(230 + rng() * 40, 0.06, 'sawtooth', 0.035, -60); },
   /** A blast: the crack, the thump under it, and the rumble rolling away. */
   blast() { rumble(0.25, 0.7, 4000, 500); tone(70, 1.1, 'sine', 0.7, -45); rumble(2.4, 0.6, 900, 60); },

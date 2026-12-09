@@ -251,10 +251,11 @@ export function createView(canvas: HTMLCanvasElement, fine = true): {
     place(tr, g.position);
     let want = tr.ang;
     const sh = tr.st === 'atShovel' ? p.shovels.find(o => o.id === tr.tgt) : undefined;
-    if (sh) want = sh.ang + Math.PI; else if (tr.st === 'atCrusher' || tr.st === 'atMill') want = Math.PI;
+    if (sh) want = sh.ang + Math.PI; else if (tr.st === 'atCrusher' || tr.st === 'atMill') want = Math.PI; else if (tr.st === 'atShop') want = 0; // nose to the workshop doors
     const ang = turn(g, want, 0.22); // the heading eases round a corner
     if (sh) { const k = sh.queue.indexOf(tr.id); g.position.x += -Math.sin(sh.ang) * 1.9 - Math.cos(sh.ang) * k * 3.3; g.position.z += Math.cos(sh.ang) * 1.9 - Math.sin(sh.ang) * k * 3.3; }
     else if (tr.st === 'atCrusher' || tr.st === 'atMill') { const k = Math.max(0, (tr.st === 'atMill' ? p.coalQueue : p.tipQueue).indexOf(tr.id)); g.position.x -= k * 3.4; g.position.z += k ? 1.3 : 0; }
+    else if (tr.st === 'atShop') { const k = Math.max(0, p.shopQueue.indexOf(tr.id)); g.position.x += CELL * 0.9 - (k >> 1) * 4.4; g.position.z += (k & 1) * 3.6; } // two abreast at the doors, the rest behind
     else if (tr.path.length) { g.position.x += -Math.sin(ang) * 0.45; g.position.z += Math.cos(ang) * 0.45; } // keep right
     g.rotation.y = -ang;
     // on a ramp the truck leans with it: the ground a little ahead against a little behind
@@ -265,13 +266,13 @@ export function createView(canvas: HTMLCanvasElement, fine = true): {
     parts.tip(tr.tip); parts.roll(driven(g));
     parts.load.visible = tr.load !== null && tr.tip < 0.8;
     if (tr.load) parts.load.material = tr.load === 'ore' ? M.ore : tr.load === 'coal' ? M.coal : M.waste;
-    parts.beacon.visible = (p.t * 1.6 + tr.id * 0.37) % 1 < 0.5;
+    parts.beacon.visible = tr.down > 0 ? (p.t * 4 + tr.id * 0.37) % 1 < 0.5 : (p.t * 1.6 + tr.id * 0.37) % 1 < 0.5; // out of action, it flashes fast
   }
 
   function syncShovel(p: Pit, sh: Shovel, g: THREE.Group, f: ViewFrame): void {
     place(sh, g.position); g.position.x += Math.sin(sh.ang) * 0.45; g.position.z -= Math.cos(sh.ang) * 0.45; settle(p, g);
     const parts = g.userData as ShovelParts;
-    parts.beacon.visible = sh.st === 'loading' && (p.t * 1.6 + sh.id * 0.37) % 1 < 0.5;
+    parts.beacon.visible = sh.down > 0 ? (p.t * 4 + sh.id * 0.37) % 1 < 0.5 : sh.st === 'loading' && (p.t * 1.6 + sh.id * 0.37) % 1 < 0.5;
     g.rotation.y = -turn(g, sh.ang, 0.12);
     let dip = 0, out = 0, curl = -0.2, full = false;
     if (sh.st === 'loading') { // three passes a truck: crowd the bucket into the face, swing to the truck, tip it out, swing back
@@ -294,7 +295,7 @@ export function createView(canvas: HTMLCanvasElement, fine = true): {
     parts.raise(parts.lean + ((drilling ? 0 : 1.22) - parts.lean) * 0.1); // the mast stands up to drill and lies back to travel
     parts.head.position.y = MAST - 1.35 - (drilling ? Math.min(1, dr.t / f.drillTime) * DRILL_RUN : 0);
     if (drilling) parts.pipe.rotation.y = f.time * 11;
-    parts.beacon.visible = drilling && (p.t * 1.6 + dr.id * 0.37) % 1 < 0.5;
+    parts.beacon.visible = dr.down > 0 ? (p.t * 4 + dr.id * 0.37) % 1 < 0.5 : drilling && (p.t * 1.6 + dr.id * 0.37) % 1 < 0.5;
   }
   /** Sets out the cuttings round every drilled hole: four holes a block. */
   function setHoles(p: Pit): void {
@@ -364,17 +365,20 @@ export function createView(canvas: HTMLCanvasElement, fine = true): {
           dust.setColorAt(at, PUFF[kind].c);
         };
         for (const tr of p.trucks) {
-          const g = trucks.get(tr.id)!, a = (g.userData.ang as number | undefined) ?? tr.ang, moving = tr.path.length && tr.st !== 'atShovel' && tr.st !== 'atCrusher' && tr.st !== 'atMill';
+          const g = trucks.get(tr.id)!, a = (g.userData.ang as number | undefined) ?? tr.ang, moving = tr.path.length && tr.down <= 0 && tr.st !== 'atShovel' && tr.st !== 'atCrusher' && tr.st !== 'atMill';
+          if (tr.why === 'repair') { const s = reach(g, a, TRUCK_STACK.x, TRUCK_STACK.z); puff(s.x, g.position.y + TRUCK_STACK.y, s.z, 1.1, 6000 + tr.id, SMOKE); } // a broken-down truck smokes
           if (moving) puff(g.position.x - Math.cos(tr.ang) * 1.3, g.position.y + 0.3, g.position.z - Math.sin(tr.ang) * 1.3, 1, tr.id);
           else if (tr.tip > 0.4 && tr.load) puff(g.position.x - Math.cos(a) * 2.4, g.position.y + 0.6, g.position.z - Math.sin(a) * 2.4, 1.7, tr.id); // the load going over the edge
           if (moving && tr.load) { const s = reach(g, a, TRUCK_STACK.x, TRUCK_STACK.z); puff(s.x, g.position.y + TRUCK_STACK.y, s.z, 0.42, 3000 + tr.id, SMOKE); } // a loaded truck works its engine hard
         }
         for (const sh of p.shovels) {
-          if (sh.st !== 'loading') continue;
+          if (sh.why === 'repair') { const g = shovels.get(sh.id)!; puff(g.position.x, g.position.y + SHOVEL_STACK.y, g.position.z, 1.2, 6000 + sh.id, SMOKE); }
+          if (sh.st !== 'loading' || sh.down > 0) continue;
           const g = shovels.get(sh.id)!, top = (g.userData as ShovelParts).top, s = reach(g, ((g.userData.ang as number | undefined) ?? sh.ang) - top.rotation.y, SHOVEL_STACK.x, SHOVEL_STACK.z);
           puff(s.x, g.position.y + SHOVEL_STACK.y, s.z, 0.5, 4000 + sh.id, SMOKE);
           if (sh.tgt >= 0 && (sh.t / f.loadTime * 3) % 1 < 0.4) puff(wx(sh.tgt % NX) + CELL / 2, p.h[sh.tgt] * BENCH + 0.3, wz((sh.tgt / NX) | 0) + CELL / 2, 1.4, 1000 + sh.id); // the bucket biting the face
         }
+        for (const dr of p.drills) if (dr.why === 'repair') { const g = drills.get(dr.id)!; puff(g.position.x, g.position.y + 2.2, g.position.z, 1.1, 6000 + dr.id, SMOKE); }
         for (const dr of p.drills) if (dr.st === 'drilling') { const g = drills.get(dr.id)!, s = reach(g, dr.ang, 1, 0.3); puff(s.x, g.position.y + 0.2, s.z, 0.8, 2000 + dr.id); } // cuttings blown out of the hole
         for (const r of rovers) {
           if (!r.moving) continue;

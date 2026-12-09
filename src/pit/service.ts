@@ -46,11 +46,15 @@ export function newService(kind: ServiceKind, x: number, y: number, pace: number
 /**
  * The cells a vehicle visits in turn. The water cart goes by the crusher's tip, each shovel
  * and drill rig, the waste dump and the mill's coal tip, then home; the grader does the same
- * round the other way; a light vehicle calls on each machine and comes home between calls.
+ * round the other way; a light vehicle calls on each machine and comes home between calls,
+ * and goes to machines that are out of action before any other.
  */
 export function serviceStops(d: Service, p: Pit): number[] {
   const faces = [...p.shovels, ...p.drills].map(o => cell(o.x, o.y)), tip = cell(PLANT.tip.x - 1, PLANT.tip.y + 2), dump = p.dump.findIndex(v => v > 0);
-  if (d.kind === 'ute') return faces.length ? faces.flatMap(c => [c, d.home]) : [tip, d.home];
+  if (d.kind === 'ute') {
+    const calls = [...p.shovels, ...p.drills, ...p.trucks].filter(o => o.down > 0).map(o => cell(o.x, o.y)), round = calls.length ? calls : faces;
+    return round.length ? round.flatMap(c => [c, d.home]) : [tip, d.home];
+  }
   const all = [tip, ...faces];
   if (dump >= 0) all.push(dump);
   if (p.mill) all.push(cell(PLANT.coalTip.x - 1, PLANT.coalTip.y + 2));

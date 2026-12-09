@@ -39,6 +39,9 @@ export interface PitFacts {
   hardBench: number;
   /** Marked ground a shovel could dig now if its hard rock were broken. */
   hardWaiting: boolean;
+  /** Machines that have broken down so far, and whether the player has looked at Maintenance since the first. */
+  breakdowns: number;
+  careSeen: boolean;
 }
 
 /** How many jobs the pit's guide has. */
@@ -63,6 +66,14 @@ export function pitGuide(f: PitFacts): PitGuide {
       ],
       then: '', thenTool: null,
       why: ['A rig drills the rock and a blast breaks it for the shovels. Every', 'blast stops the pit: a few big ones cost less than many small.'],
+    };
+  } else if (f.breakdowns > 0 && !f.careSeen) {
+    // the first breakdown: where the player sets how the fleet is looked after
+    job = {
+      job: f.won ? PIT_JOBS : Math.min(PIT_JOBS, f.order + 1), title: 'A BREAKDOWN',
+      steps: [step('A machine has broken down. Open FLEET [6] and look at Maintenance', false, 'fleet')],
+      then: '', thenTool: null,
+      why: ['Machines wear as they work. Service them early and they stand in the', 'workshop more; leave it late and they break down, which costs far more.'],
     };
   } else if (f.won) {
     job = { job: PIT_JOBS, title: 'ALL CONTRACTS FILLED', steps: [], then: 'Keep mining: every train still pays.', thenTool: null, why: match };

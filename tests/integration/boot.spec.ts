@@ -252,7 +252,7 @@ test('a panel key works the moment its panel opens, before the panel has been dr
 
 test('a drill rig bought in the fleet panel drills the hard rock, and Blast breaks it', async ({ page }) => {
   // The fleet panel's BUY button for drill rigs, in logical pixels (third row of the panel).
-  const BUY_RIG = { x: 801, y: 507 }, ENOUGH_HOLES = 3, WAIT_STEPS = 400 * STEPS_PER_SECOND, CASH = 5_000_000;
+  const BUY_RIG = { x: 801, y: 453 }, ENOUGH_HOLES = 3, WAIT_STEPS = 400 * STEPS_PER_SECOND, CASH = 5_000_000;
   const errors = await open(page, `manual=1&seed=${SEED}&demo=200`);
   const rock = (): Promise<{ rigs: number; holes: number; blasts: number; clear: number; money: number; hard: number; broken: number }> => page.evaluate(() => {
     const p = window.game!.state as { drills: unknown[]; holeN: number; blasts: number; clear: number; money: number; plan: Uint8Array; loose: Uint8Array; h: Int8Array };

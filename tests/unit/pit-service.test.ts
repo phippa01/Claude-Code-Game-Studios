@@ -115,6 +115,17 @@ describe('the service fleet', () => {
     expect(d.at).not.toBe(next);
   });
 
+  it('a light vehicle goes to a machine that is out of action before any other', () => {
+    const p = mine(), ute = cart('ute'), tr = p.trucks[0];
+    const usual = serviceStops(ute, p)[0];
+    tr.x = PARK.x + 6; tr.y = PARK.y + 6; tr.down = 30; tr.why = 'repair';
+
+    const stops = serviceStops(ute, p);
+
+    expect(usual).toBe(cell(p.shovels[0].x, p.shovels[0].y));
+    expect(stops).toEqual([cell(tr.x, tr.y), ute.home]);
+  });
+
   it('changes nothing in the mine: no money, no ground, no machines', () => {
     const p = mine(), before = JSON.stringify({ money: p.money, ver: p.ver, h: [...p.h], plan: [...p.plan], trucks: p.trucks, shovels: p.shovels });
 

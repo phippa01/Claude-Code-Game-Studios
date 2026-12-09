@@ -11,7 +11,7 @@ const NEED = '2,000 t', STRIP = '1.5 : 1';
 function fresh(over: Partial<PitFacts> = {}): PitFacts {
   return {
     order: 0, won: false, need: NEED, digMarked: false, dumpMarked: false, shovels: 0, trucks: 0,
-    surveySeen: false, depth: 0, shovelBusy: 0, strip: STRIP, upgrades: 0, mill: false, coalMarked: false, steelWorth: '5 times', drills: 0, blasts: 0, hardBench: 3, hardWaiting: false, ...over,
+    surveySeen: false, depth: 0, shovelBusy: 0, strip: STRIP, upgrades: 0, mill: false, coalMarked: false, steelWorth: '5 times', drills: 0, blasts: 0, hardBench: 3, hardWaiting: false, breakdowns: 0, careSeen: false, ...over,
   };
 }
 
@@ -74,6 +74,14 @@ describe('the pit guide', () => {
     expect([rig.current, rig.tool]).toEqual([1, 'blast']);
     expect(rig.marks).toEqual(['pit']);
     expect(fired.title).toBe('MATCH THE FLEET');
+  });
+
+  it('points at Maintenance after the first breakdown, until the player has looked at it', () => {
+    const broke = pitGuide(fresh({ order: 1, breakdowns: 1 }));
+    const looked = pitGuide(fresh({ order: 1, breakdowns: 3, careSeen: true }));
+
+    expect([broke.title, broke.job, broke.tool]).toEqual(['A BREAKDOWN', 2, 'fleet']);
+    expect(looked.title).toBe('GO DEEPER');
   });
 
   it('leaves the job card alone while no hard rock is holding a shovel up', () => {

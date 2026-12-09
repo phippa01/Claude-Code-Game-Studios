@@ -11,6 +11,8 @@ import {
   COAL, DEPTH, DX4, DY4, NC, NX, ORE, PLANT, blockKind, canDrive, cell, driveField, inGrid, makeGround, makeRng, moveTime, pathFrom,
   oreBelow, whyNotDump, whyNotMine,
 } from './terrain';
+import { charge, fresh, laidUp, runDry, serviceHere, wantsShop, work } from './care';
+import type { Condition } from './care';
 import type { Field, Ground, GroundCfg, Kind } from './terrain';
 
 /** Every value the simulation reads from data/config.json. */
@@ -89,13 +91,51 @@ export interface PitCfg extends GroundCfg {
   /** Seconds the shovels and rigs stand down after a blast, and how many drilled blocks set off an automatic one. */
   blast_clear_time: number;
   blast_auto_blocks: number;
+  /** Seconds of work that wear a machine out, and how much harder a loaded truck wears than an empty one. */
+  wear_life_truck: number;
+  wear_life_shovel: number;
+  wear_life_drill: number;
+  wear_loaded_factor: number;
+  /** The chance a second that a worn-out machine breaks down, and the wear a field repair leaves it with at most. */
+  breakdown_rate: number;
+  repair_wear: number;
+  /** How worn a machine may get before it is serviced: where the player's setting starts, its limits and its step. */
+  service_at: number;
+  service_at_min: number;
+  service_at_max: number;
+  service_at_step: number;
+  /** Seconds and dollars for a planned service, and for a repair after a breakdown. */
+  service_time_truck: number;
+  service_cost_truck: number;
+  service_time_shovel: number;
+  service_cost_shovel: number;
+  service_time_drill: number;
+  service_cost_drill: number;
+  repair_time_truck: number;
+  repair_cost_truck: number;
+  repair_time_shovel: number;
+  repair_cost_shovel: number;
+  repair_time_drill: number;
+  repair_cost_drill: number;
+  /** Trucks the workshop works on at once. */
+  workshop_bays: number;
+  /** Seconds of empty driving on a full tank, how much more a loaded truck burns, the level a truck fills up at, what a full tank costs and how long filling takes. */
+  fuel_tank_time: number;
+  fuel_loaded_factor: number;
+  fuel_reserve: number;
+  fuel_tank_cost: number;
+  refuel_time: number;
+  /** A truck that runs dry: seconds it waits for the fuel truck, what the call-out costs, and how full it leaves the tank. */
+  fuel_callout_time: number;
+  fuel_callout_cost: number;
+  fuel_callout_fill: number;
 }
 
 /** The parts of the plant that can be upgraded. */
 export type Stage = 'crusher' | 'yard' | 'loadout';
 
 /** A shovel: it stands beside the block it digs and loads the truck beside it. */
-export interface Shovel {
+export interface Shovel extends Condition {
   id: number;
   x: number; y: number;
   /** How far it is towards the next cell of its path, 0 to 1. */
@@ -118,13 +158,15 @@ export interface Shovel {
   ang: number;
 }
 
-/** A haul truck: one load at a time, ore to the crusher, coal to the mill or waste to the dump. */
-export interface Truck {
+/** A haul truck: one load at a time, ore to the crusher, coal to the mill or waste to the dump. Between loads it calls at the workshop for fuel and service. */
+export interface Truck extends Condition {
   id: number;
   x: number; y: number;
   s: number;
   path: number[];
-  st: 'idle' | 'toShovel' | 'atShovel' | 'toCrusher' | 'atCrusher' | 'toMill' | 'atMill' | 'toDump' | 'atDump';
+  st: 'idle' | 'toShovel' | 'atShovel' | 'toCrusher' | 'atCrusher' | 'toMill' | 'atMill' | 'toDump' | 'atDump' | 'toShop' | 'atShop';
+  /** How full its tank is, 0 to 1. */
+  fuel: number;
   load: Kind | null;
   /** The grade of the ore it carries, in % Fe; 0 for anything else. */
   fe: number;
@@ -142,7 +184,7 @@ export interface Truck {
 }
 
 /** A drill rig: it stands on a block of hard rock and drills it, ready for the blast. */
-export interface Drill {
+export interface Drill extends Condition {
   id: number;
   x: number; y: number;
   s: number;
@@ -253,8 +295,18 @@ export interface Pit extends Ground {
   prog: number;
   won: boolean;
   banner: { t: number; title: string; sub: string } | null;
-  /** What happened this step, for sound: 'load', 'tip', 'cash', 'order'. */
+  /** What happened this step, for sound: 'load', 'tip', 'cash', 'order', 'blast', 'drill', 'train', 'breakdown'. */
   events: string[];
+  /** How worn a machine may get (0 to 1) before it is serviced: the player's setting. */
+  serviceAt: number;
+  /** Breakdowns and planned services so far. */
+  breakdowns: number;
+  services: number;
+  /** Trucks at the workshop, the first few being worked on. */
+  shopQueue: number[];
+  /** Dollars spent on care so far, and in each of the last 60 seconds (for the running costs). */
+  spent: { fuel: number; service: number; repair: number };
+  out: number[];
 }
 
 /** The contracts: what to ship, and the config keys for how much and the bonus. */
@@ -279,6 +331,7 @@ export function newPit(c: PitCfg, seed: number): Pit {
     mill: false, coal: 0, coalQueue: [], coalCall: false, millOre: 0, steel: 0, made: 0, millAcc: 0, millOn: false,
     train: { st: 'away', t: 0, load: 0, steel: 0, acc: 0, wait: 0 },
     moved: { ore: 0, coal: 0, waste: 0 }, shipped: 0, steelShipped: 0, order: 0, prog: 0, won: false, banner: null, events: [],
+    serviceAt: c.service_at, breakdowns: 0, services: 0, shopQueue: [], spent: { fuel: 0, service: 0, repair: 0 }, out: new Array(60).fill(0),
   };
 }
 
@@ -306,7 +359,7 @@ export function markDump(p: Pit, i: number, on: boolean): string {
 export function buyShovel(p: Pit, c: PitCfg): string {
   if (p.money < c.cost_shovel) return 'Not enough cash for a shovel';
   p.money -= c.cost_shovel;
-  p.shovels.push({ id: p.nextId++, x: PLANT.yard.x, y: PLANT.yard.y, s: 0, path: [], tgt: -1, stand: -1, pit: -1, home: -1, st: 'idle', t: 0, util: 0, queue: [], note: '', ang: Math.PI });
+  p.shovels.push({ id: p.nextId++, x: PLANT.yard.x, y: PLANT.yard.y, s: 0, path: [], tgt: -1, stand: -1, pit: -1, home: -1, st: 'idle', t: 0, util: 0, queue: [], note: '', ang: Math.PI, ...fresh() });
   return '';
 }
 
@@ -314,7 +367,7 @@ export function buyShovel(p: Pit, c: PitCfg): string {
 export function buyTruck(p: Pit, c: PitCfg): string {
   if (p.money < c.cost_haul_truck) return 'Not enough cash for a haul truck';
   p.money -= c.cost_haul_truck;
-  p.trucks.push({ id: p.nextId++, x: PLANT.yard.x, y: PLANT.yard.y, s: 0, path: [], st: 'idle', load: null, fe: 0, home: -1, tgt: -1, t: 0, wait: 0, tip: 0, note: '', ang: Math.PI });
+  p.trucks.push({ id: p.nextId++, x: PLANT.yard.x, y: PLANT.yard.y, s: 0, path: [], st: 'idle', load: null, fe: 0, home: -1, tgt: -1, t: 0, wait: 0, tip: 0, note: '', ang: Math.PI, fuel: 1, ...fresh() });
   return '';
 }
 
@@ -322,12 +375,12 @@ export function buyTruck(p: Pit, c: PitCfg): string {
 export function buyDrill(p: Pit, c: PitCfg): string {
   if (p.money < c.cost_drill_rig) return 'Not enough cash for a drill rig';
   p.money -= c.cost_drill_rig;
-  p.drills.push({ id: p.nextId++, x: PLANT.yard.x, y: PLANT.yard.y, s: 0, path: [], tgt: -1, home: -1, st: 'idle', t: 0, note: '', ang: Math.PI });
+  p.drills.push({ id: p.nextId++, x: PLANT.yard.x, y: PLANT.yard.y, s: 0, path: [], tgt: -1, home: -1, st: 'idle', t: 0, note: '', ang: Math.PI, ...fresh() });
   return '';
 }
 
 function leaveQueues(p: Pit, id: number): void {
-  for (const q of [...p.shovels.map(sh => sh.queue), p.tipQueue, p.coalQueue]) { const k = q.indexOf(id); if (k >= 0) q.splice(k, 1); }
+  for (const q of [...p.shovels.map(sh => sh.queue), p.tipQueue, p.coalQueue, p.shopQueue]) { const k = q.indexOf(id); if (k >= 0) q.splice(k, 1); }
 }
 
 // ---- The plant's sizes, and paying to make them bigger ------------------------------------
@@ -634,6 +687,12 @@ function pickWork(p: Pit, c: PitCfg, sh: Shovel, f: Field): { tgt: number; stand
 
 function stepShovel(p: Pit, c: PitCfg, sh: Shovel, dt: number): void {
   let loading = false;
+  // broken down or being serviced: nothing moves; between loads, a shovel that is due is serviced where it stands
+  if (laidUp(c, sh, dt) || ((sh.st !== 'loading' || sh.t === 0) && serviceHere(p, c, sh, 'shovel'))) {
+    if (sh.st === 'loading') sh.st = 'waiting';
+    sh.util -= sh.util * Math.min(1, dt / 30);
+    return;
+  }
   if (p.clear > 0) { // the pit is cleared for the blast: nothing digs until the dust settles
     sh.st = 'idle'; sh.note = 'Stood down for the blast';
     sh.util -= sh.util * Math.min(1, dt / 30);
@@ -674,7 +733,7 @@ function stepShovel(p: Pit, c: PitCfg, sh: Shovel, dt: number): void {
       const head = sh.queue.length ? p.trucks.find(o => o.id === sh.queue[0]) : undefined;
       if (head) {
         sh.st = 'loading'; loading = true;
-        sh.t += dt;
+        sh.t += dt; work(p, c, sh, 'shovel', dt);
         if (sh.t >= c.shovel_load_time) {
           sh.t = 0;
           const kind = digKind(p, c, sh.tgt);
@@ -717,6 +776,7 @@ function pickDrill(p: Pit, dr: Drill, f: Field): number {
 }
 
 function stepDrill(p: Pit, c: PitCfg, dr: Drill, dt: number): void {
+  if (laidUp(c, dr, dt) || ((dr.st !== 'drilling' || dr.t === 0) && serviceHere(p, c, dr, 'drill'))) { if (dr.st === 'drilling') dr.st = 'idle'; return; }
   if (p.clear > 0) { dr.st = 'idle'; dr.note = 'Stood down for the blast'; return; }
   if (dr.tgt >= 0 && !(p.plan[dr.tgt] && needsDrill(p, dr.tgt))) { dr.tgt = -1; dr.t = 0; }
   if (dr.tgt < 0) {
@@ -739,7 +799,7 @@ function stepDrill(p: Pit, c: PitCfg, dr: Drill, dt: number): void {
     advance(p, dr, dt, () => 1 / c.drill_speed, false);
   } else {
     dr.st = 'drilling';
-    dr.t += dt;
+    dr.t += dt; work(p, c, dr, 'drill', dt);
     if (dr.t >= c.drill_time) { p.holes[dr.tgt] = 1; p.holeN++; p.ver++; dr.tgt = -1; dr.t = 0; p.events.push('drill'); }
   }
 }
@@ -759,7 +819,7 @@ function seekShovel(p: Pit, c: PitCfg, tr: Truck, f: Field, not?: Shovel): boole
       if (sh === not || sh.tgt < 0 || f.time[sh.stand] === Infinity || (only && reg![sh.tgt] !== sent)) continue;
       let ahead = sh.queue.length;
       for (const o of p.trucks) if (o !== tr && o.st === 'toShovel' && o.tgt === sh.id) ahead++;
-      const w = f.time[sh.stand] + ahead * c.shovel_load_time;
+      const w = f.time[sh.stand] + ahead * c.shovel_load_time + sh.down; // a shovel that is laid up is that much further away
       if (w < bw) { bw = w; best = sh; }
     }
     if (best) break;
@@ -788,7 +848,16 @@ function seekDump(p: Pit, c: PitCfg, tr: Truck, f: Field): boolean {
 
 function stepTruck(p: Pit, c: PitCfg, tr: Truck, dt: number): void {
   const here = cell(tr.x, tr.y);
-  const drive = (): boolean => advance(p, tr, dt, (a, b) => moveTime(p, a, b, tr.load !== null, c), true);
+  if (laidUp(c, tr, dt)) return;
+  if (tr.fuel <= 0 && tr.st !== 'atShop') { runDry(p, c, tr); return; }
+  /** Drives on along its path: that burns fuel and wears it, more with a load on. True when it has arrived. */
+  const drive = (): boolean => {
+    if (tr.path.length) {
+      tr.fuel = Math.max(0, tr.fuel - dt / c.fuel_tank_time * (tr.load ? c.fuel_loaded_factor : 1));
+      work(p, c, tr, 'truck', dt, tr.load ? c.wear_loaded_factor : 1);
+    }
+    return advance(p, tr, dt, (a, b) => moveTime(p, a, b, tr.load !== null, c), true);
+  };
   let tipping = false;
   switch (tr.st) {
     case 'idle': {
@@ -804,6 +873,8 @@ function stepTruck(p: Pit, c: PitCfg, tr: Truck, dt: number): void {
         if (path) { tr.st = 'toMill'; tr.path = path; tr.s = 0; tr.note = ''; } else tr.note = p.mill ? 'No way to the steel mill' : 'No steel mill to take coal';
       } else if (tr.load === 'waste') {
         if (!seekDump(p, c, tr, f)) tr.note = 'No waste dump with room: mark more WASTE DUMP';
+      } else if (wantsShop(p, c, tr) && pathFrom(f, YARD)) { // empty and due: fuel and service come before the next load
+        tr.st = 'toShop'; tr.path = pathFrom(f, YARD) ?? []; tr.s = 0; tr.tgt = -1; tr.note = tr.wear >= p.serviceAt ? 'Going in for service' : 'Going in for fuel';
       } else if (!seekShovel(p, c, tr, f)) {
         tr.note = p.shovels.length ? 'No shovel has ground to dig' : 'No shovel to load it';
         if (here !== YARD && !tr.path.length) { tr.path = pathFrom(f, YARD) ?? []; tr.s = 0; }
@@ -869,6 +940,22 @@ function stepTruck(p: Pit, c: PitCfg, tr: Truck, dt: number): void {
       if (!tr.path.length && !(here === tr.tgt && tr.s === 0)) { tr.st = 'idle'; tr.t = 0; break; }
       if (drive() && cell(tr.x, tr.y) === tr.tgt) { tr.st = 'atDump'; tr.t = 0; }
       break;
+    case 'toShop':
+      if (!tr.path.length && !(here === YARD && tr.s === 0)) { tr.st = 'idle'; tr.t = 0; break; }
+      if (drive() && cell(tr.x, tr.y) === YARD) { tr.st = 'atShop'; tr.t = 0; tr.wait = 0; if (!p.shopQueue.includes(tr.id)) p.shopQueue.push(tr.id); }
+      break;
+    case 'atShop': {
+      if (p.shopQueue.indexOf(tr.id) >= c.workshop_bays) { tr.wait += dt; tr.note = 'Waiting for a workshop bay'; break; }
+      const service = tr.wear >= p.serviceAt;
+      tr.note = service ? 'In the workshop: service and fuel' : 'Filling up';
+      tr.t += dt;
+      if (tr.t >= c.refuel_time + (service ? c.service_time_truck : 0)) {
+        charge(p, (1 - tr.fuel) * c.fuel_tank_cost, 'fuel'); tr.fuel = 1;
+        if (service) { charge(p, c.service_cost_truck, 'service'); tr.wear = 0; p.services++; }
+        leaveQueues(p, tr.id); tr.st = 'idle'; tr.t = 0; tr.note = '';
+      }
+      break;
+    }
     case 'atDump':
       tipping = true; tr.t += dt;
       if (tr.t >= c.haul_dump_time) {
@@ -944,7 +1031,7 @@ function stepPlant(p: Pit, c: PitCfg, dt: number): void {
 export function stepPit(p: Pit, c: PitCfg, dt: number): void {
   p.t += dt;
   const sec = Math.floor(p.t);
-  if (sec !== p.sec) { p.sec = sec; p.inc[sec % 60] = 0; }
+  if (sec !== p.sec) { p.sec = sec; p.inc[sec % 60] = 0; p.out[sec % 60] = 0; }
   p.money -= upkeep(p, c) * dt;
   for (const sh of p.shovels) stepShovel(p, c, sh, dt);
   for (const dr of p.drills) stepDrill(p, c, dr, dt);
