@@ -19,6 +19,9 @@ export default defineConfig(({ mode }) => ({
   build: {
     outDir: mode === 'single' ? 'dist-single' : 'dist',
     emptyOutDir: true,
+    // The folder build ships both pages: the 3D mine (index.html) and the first, flat
+    // version (classic.html). The single file is the 3D mine only.
+    rolldownOptions: mode === 'single' ? {} : { input: ['index.html', 'classic.html'] },
   },
   test: {
     include: ['tests/unit/**/*.test.ts'],
