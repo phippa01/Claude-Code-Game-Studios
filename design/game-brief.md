@@ -8,6 +8,8 @@ i want a fun factorio style iron ore mine builing and operating simulator
 Change: Lets add haul trucks from the mine to the ROM crusher as well.  Lets also add in coal mining which then in combination with the iron ore mine is brought to a steel mill to be turned into steel plats
 After play: So the game was fun to play. I liked it. It was similar to Factorio. I think where we want to take it is to make it more lifelike, more realistic, more of a simulation, and also where it feels like you're learning, like you really are learning how to operate an iron ore mine, and how you're building on like the different elements. So from mining iron ore and mining coal, and then bringing that stuff together to the coal, to the steel mill, and managing that. So let's really build out how that can feel realistic, where at the start it's simple, and then the building blocks on how to make it feel like really realistic. So let's brainstorm that and think that through.
 After play: So the questions for me, what was the best moment you played and the most annoying? The best moment, I think, like what was fun was like trying to build things out and maximize the the dollar per minute or the value per minute or whatever it was. So trying to build out lots of stuff and see how far you can take that. So optimizing the value per minute. Most annoying, like some the haul trucks. Didn't seem to work properly. They got stuck. They're trying to unload all of them, a lot of them got stuck trying to unload at one specific crusher. That was a bit annoying. Also, it wasn't really clear how things what was required. Like the learning piece was a bit the tutorial piece of the example piece was a little bit clunky. There wasn't anything at all. So having more of clarity, to learn it, step by step, without overdoing it, but so that's a little bit clear. Would be good. Who is the learning for? I think we should do commercial people in mining. Maybe not new to mining, but commercial people. They can see the operation works.
+After play: whats next for the development?  this doesnt feel very realistic? i want 3d grahics
+Chosen: 3D plus a real pit (ground that gets deeper in benches as you dig, ramps for trucks, waste rock to move). Least realistic today: the look, the mining itself, how things move.
 
 **Pitch:** Strike iron and coal on a rusty ridge, dig the first ore by hand, then run haul trucks, a crusher and a steel mill that turn rock into steel plates and cash on their own. *(inferred (strong))*
 
@@ -24,7 +26,7 @@ After play: So the questions for me, what was the best moment you played and the
 ## Look and references
 - Look: gritty working mine at dusk, busy, dusty, satisfying. Blocky riveted machines each with its own outline: excavator drills with a turning bit; big yellow haul trucks whose tray visibly fills with rust-red ore; the ROM crusher a hopper with jaws; the steel mill a large furnace with two input chutes and a tall stack; belts with moving chevrons; iron patches jagged rust-red rock, coal seams black and glossy. Palette: dark warm-brown dirt (ground), steel blue-grey (machines), rust-red/orange iron ore, black coal with blue-grey sheen, glowing amber (mill fire), silver (steel plates), safety yellow (trucks, belt edges, warnings), money green; shadows cool, light warm. Signature: the steel mill glows amber and puffs smoke while working; a starved machine goes dark with a yellow warning sign showing the missing ingredient. Every figure drawn, no emoji, no plain circles.
 - References: Factorio (the gritty industrial top-down feel and visible items; a guide only, none of its art or interface copied).
-- View: 2D · Camera: flat top-down, 32px tiles, pan and zoom *(you said: from above)*
+- View: 3D (three.js) · Camera: orbiting above the mine; drag to move, right-drag to turn, wheel to zoom *(you said: 3d graphics)*. The first, flat 2D version stays playable as `classic.html`.
 
 ## First minute
 A dark ridge with a rust-red iron patch, a black coal seam, a rail loading dock on the right edge, and $250. A prompt: "Click the ore." Each click knocks a chunk loose that flies to the dock and sells. First order: "Ship 20 iron ore." You place an excavator drill on the ore; it digs by itself. You drag a belt to the dock: ore rolls along it, cash ticks up while your hands are free. That's the hook. The next order unlocks the ROM crusher and haul trucks: lay a haul road from the pit to the crusher, buy a truck, and watch it fill, drive, tip and return.
@@ -53,6 +55,13 @@ Minutes 0–3 easy (hand mining, drills). Minutes 3–6 the crusher and trucks a
 - [x] Different rates (drill, truck, crusher, mill) shown on hover; jam and "missing ingredient" signs
 - [x] Haul trucks pick the crusher with the shortest wait and leave one that is jammed; a blocked crusher and a waiting truck say why on hover
 - [x] A step-by-step guide: a job card with two to four ticked steps and a one-line why, a marker on the map for the current step, hidden with H
+- [x] The mine in 3D: red country, a pit that steps down in benches with ramps, a waste dump that rises in lifts, haze, sun and shadows
+- [x] A real pit: an orebody under the ground (survey with G), ground marked to dig by dragging a box, and the wall rule: a block comes out only when no block beside it stands higher, so a deeper pit must be a wider one
+- [x] Waste and ore: every block is ore or waste; waste costs the same to move and goes to a dump the player marks; the strip ratio is on the site board
+- [x] Shovels and haul trucks as machines you buy: a shovel loads one truck at a time, trucks drive the benches and ramps (slower loaded and uphill), queue, tip, and raise dust
+- [x] Pit to rail: ROM crusher, stockpile and train load-out; ore is paid for when the train loads it; three contracts in tonnes
+- [x] A three-job guide for the pit: open the pit, go deeper, match the fleet
+- [ ] Coal and the steel mill in 3D (they are in the classic 2D version only)
 
 ## Your systems
 - money, costs and sales (business) · in the slice
@@ -75,7 +84,8 @@ Minutes 0–3 easy (hand mining, drills). Minutes 3–6 the crusher and trucks a
 - Trains, drones and robots that carry goods: add it as a feature
 
 ## Build order
-1. The slice: hand mine → drill → belt → dock → money → haul road, trucks, crusher → coal + steel mill → order chain to 300 steel (soft failure at $0).
+0. Now: the 3D pit from first cut to the train (`src/pit/`, `src/view3d/`, `src/main3d.ts`). Next: coal and the steel mill in 3D.
+1. The first slice (2D, `classic.html`): hand mine → drill → belt → dock → money → haul road, trucks, crusher → coal + steel mill → order chain to 300 steel (soft failure at $0).
 2. Ore patches that run out, a splitter, jam-sign polish.
 
 ---
