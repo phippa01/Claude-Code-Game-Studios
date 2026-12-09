@@ -6,6 +6,7 @@ i want a fun factorio style iron ore mine builing and operating simulator
 2. What you build: you pick
 3–7. rest usual (feel: busy and growing · look: gritty industrial from above · challenge: gentle start, first juggling act around minute 3–5, nothing to lose · goal: a big steelworks order with smaller orders along the way · a slice from start to finish)
 Change: Lets add haul trucks from the mine to the ROM crusher as well.  Lets also add in coal mining which then in combination with the iron ore mine is brought to a steel mill to be turned into steel plats
+After play: So the game was fun to play. I liked it. It was similar to Factorio. I think where we want to take it is to make it more lifelike, more realistic, more of a simulation, and also where it feels like you're learning, like you really are learning how to operate an iron ore mine, and how you're building on like the different elements. So from mining iron ore and mining coal, and then bringing that stuff together to the coal, to the steel mill, and managing that. So let's really build out how that can feel realistic, where at the start it's simple, and then the building blocks on how to make it feel like really realistic. So let's brainstorm that and think that through.
 
 **Pitch:** Strike iron and coal on a rusty ridge, dig the first ore by hand, then run haul trucks, a crusher and a steel mill that turn rock into steel plates and cash on their own. *(inferred (strong))*
 
