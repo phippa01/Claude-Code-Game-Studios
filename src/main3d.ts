@@ -17,7 +17,7 @@ import { dayOf, fmtHour, hourOf } from './pit/clock';
 import { fmtCash, fmtRatio, fmtTonnes } from './pit/format';
 import { pitGuide } from './pit/guide';
 import type { PitGuide, PitMark } from './pit/guide';
-import { CONTRACTS, areaCells, areaName, blast, blastCost, buildMill, buyDrill, buyShovel, buyTruck, needsDrill, sellDrill, crusherRate, digKind, gradeAt, gradeFactor, hopperSize, loadRate, loadValue, markDig, markDump, marketFactor, newPit, priceNow, sellShovel, sellTruck, sendTo, setCutoff, yardGrade, showcaseMine, starterMine, stepPit, stripRatio, trainSize, upgrade, upgradeCost, upkeep, whyNotDig, yardSize } from './pit/sim';
+import { CONTRACTS, areaCells, areaName, blast, blastCost, buildMill, buyDrill, buyShovel, buyTruck, loadTime, needsDrill, sellDrill, shovelCost, shovelUpkeep, truckCost, truckLoads, truckUpkeep, crusherRate, digKind, gradeAt, gradeFactor, hopperSize, loadRate, loadValue, markDig, markDump, marketFactor, newPit, priceNow, sellShovel, sellTruck, sendTo, setCutoff, yardGrade, showcaseMine, starterMine, stepPit, stripRatio, trainSize, upgrade, upgradeCost, upkeep, whyNotDig, yardSize } from './pit/sim';
 import type { Drill, Pit, PitCfg, Shovel, Stage, Truck } from './pit/sim';
 import { COAL, DEPTH, NC, NX, NY, ORE, PLANT, blockKind, cell, inGrid, oreBelow, whyNotMine } from './pit/terrain';
 import { H, W, canvas, ctx, hazard, poly, rrect, text, textW } from './screen';
@@ -33,6 +33,8 @@ const view = createView(viewCanvas, params.get('gfx') !== 'low');
 const hourNow = (): number => (params.has('hour') ? Number(params.get('hour')) || 0 : hourOf(pit.t, tune));
 const events: unknown[] = []; // window.game.events
 
+/** How wide the site board at the top right is. */
+const BOARD_W = 292;
 type Tool = 'dig' | 'dump' | 'erase';
 type Panel = 'plant' | 'fleet' | 'market';
 interface Rect { x: number; y: number; w: number; h: number }
@@ -117,7 +119,8 @@ function selected(): { kind: 'shovel'; m: Shovel; n: number } | { kind: 'truck';
   ui.sel = -1;
   return null;
 }
-const KIND_NAME = { shovel: 'Shovel', truck: 'Haul Truck', drill: 'Drill Rig' };
+/** What a machine is called: its kind and, for a truck or a shovel, its class. */
+const kindName = (m: Shovel | Truck | Drill): string => ('queue' in m ? (m.big ? 'Large Shovel' : 'Shovel') : 'fuel' in m ? (m.big ? `${fmtTonnes(truckLoads(cfg, true), cfg.truck_payload_t)} Truck` : 'Haul Truck') : 'Drill Rig');
 /** The machine drawn nearest a point of the screen and within a click's reach of it, or -1. */
 function machineAt(x: number, y: number): number {
   let best = -1, reach = Math.max(30, 2600 / view.cam.dist); // a machine is bigger on screen from close up
@@ -136,7 +139,7 @@ const downWords = (m: Shovel | Truck | Drill): string => m.down <= 0 ? '' : `${{
 /** A machine's name: its kind and its place in the fleet. */
 function machineName(m: Shovel | Truck | Drill): string {
   const s = pit.shovels.indexOf(m as Shovel), t = pit.trucks.indexOf(m as Truck);
-  return s >= 0 ? `Shovel ${s + 1}` : t >= 0 ? `Haul Truck ${t + 1}` : `Drill Rig ${pit.drills.indexOf(m as Drill) + 1}`;
+  return `${kindName(m)} ${s >= 0 ? s + 1 : t >= 0 ? t + 1 : pit.drills.indexOf(m as Drill) + 1}`;
 }
 /** What a shovel is doing, in words. */
 const shovelState = (sh: Shovel): string => downWords(sh) || ({ loading: 'LOADING a truck', waiting: 'WAITING for a truck', moving: 'moving to its next block', idle: sh.note || 'no work' })[sh.st];
@@ -182,7 +185,7 @@ function drawSelection(): void {
   // sent somewhere with nothing to do there just now, it works elsewhere until there is
   const at = sel.kind === 'truck' ? (sel.m.st === 'toShovel' || sel.m.st === 'atShovel' ? pit.shovels.find(o => o.id === sel.m.tgt)?.tgt ?? -1 : -1) : sel.m.tgt;
   const away = sent && at >= 0 && !area.includes(at);
-  const head = `${KIND_NAME[sel.kind].toUpperCase()} ${sel.n} · ${sel.kind === 'shovel' ? shovelState(sel.m) : sel.kind === 'truck' ? truckState(sel.m) : drillState(sel.m)}`;
+  const head = `${kindName(sel.m).toUpperCase()} ${sel.n} · ${sel.kind === 'shovel' ? shovelState(sel.m) : sel.kind === 'truck' ? truckState(sel.m) : drillState(sel.m)}`;
   const elsewhere = { shovel: ' (nothing to dig there now: working elsewhere)', truck: ' (no shovel there now: working elsewhere)', drill: ' (nothing to drill there now: working elsewhere)' };
   const where = sent ? `Sent to the ${areaName(pit, area)}${away ? elsewhere[sel.kind] : ''}` : 'Automatic: it goes where the work is';
   const cond = `Wear ${pc(m.wear)}${sel.kind === 'truck' ? ` · fuel ${pc(sel.m.fuel)}` : ''} · serviced at ${pc(pit.serviceAt)} wear (FLEET [6])`;
@@ -263,9 +266,9 @@ function trend(kind: 'ore' | 'steel'): string {
   const now = marketFactor(pit.seed, pit.t, cfg, kind), was = marketFactor(pit.seed, pit.t - 10, cfg, kind);
   return now > was + 0.002 ? '▲' : now < was - 0.002 ? '▼' : '▬';
 }
-/** A panel's frame above the toolbar. Returns where its first row starts and how wide it is. */
-function panelFrame(title: string, hint: string, rows: number, rowH = 54): { x: number; y: number; w: number } {
-  const w = 720, h = 44 + rows * rowH + 8, x = (W - w) / 2, y = TB_Y - 34 - h;
+/** A panel's frame above the toolbar; a tall one is moved left, clear of the site board. Returns where its first row starts and how wide it is. */
+function panelFrame(title: string, hint: string, rows: number, rowH = 54, clear = false): { x: number; y: number; w: number } {
+  const w = 720, h = 44 + rows * rowH + 8, x = clear ? W - BOARD_W - 20 - w : (W - w) / 2, y = TB_Y - 34 - h;
   rrect(x, y, w, h, 6, 'rgba(18,14,10,0.95)', '#f2c21b', 1.5);
   hazard(x + 1, y + 1, w - 2, 4);
   text(title, x + 16, y + 24, 16, '#f2c21b', 'left', true);
@@ -296,33 +299,49 @@ const cutoffBy = (d: number): void => { setCutoff(pit, cfg, pit.cutoff + d); sfx
 const toggleAutoBlast = (): void => { pit.autoBlast = !pit.autoBlast; sfx.place(); };
 /** Moves the wear machines are serviced at by a number of steps. */
 const serviceBy = (d: number): void => { setServiceAt(pit, cfg, pit.serviceAt + d * cfg.service_at_step); sfx.belt(); };
+/** The height of a row of the fleet panel, which has more rows than the others. */
+const FLEET_ROW = 52;
 function drawFleetPanel(): void {
-  const { x, y, w } = panelFrame('FLEET', 'what you own · buy and sell · close [6]', 5), perMin = (n: number): string => `${fmtCash(n * 60)}/min`;
-  const queuing = pit.trucks.filter(o => (o.st === 'atShovel' && (pit.shovels.find(sh => sh.id === o.tgt)?.queue.indexOf(o.id) ?? 0) > 0) || (o.st === 'atCrusher' && pit.tipQueue[0] !== o.id)).length;
-  const waiting = pit.shovels.filter(o => o.st === 'waiting').length;
-  panelRow(x, y, w, 'Shovels', `${pit.shovels.length} owned · running cost ${perMin(cfg.upkeep_shovel)} each`, waiting ? `${waiting} WAITING for a truck: buy trucks` : 'a shovel loads one truck at a time', waiting > 0);
-  panelBtn(x + w - 258, y + 9, 118, 'BUY', fmtCash(cfg.cost_shovel), pit.money >= cfg.cost_shovel, () => attempt(buyShovel(pit, cfg)));
-  panelBtn(x + w - 132, y + 9, 118, 'SELL', `+${fmtCash(cfg.cost_shovel * cfg.sell_back)}`, pit.shovels.length > 0, () => attempt(sellShovel(pit, cfg), true));
-  panelRow(x, y + 54, w, 'Haul trucks', `${pit.trucks.length} owned · running cost ${perMin(cfg.upkeep_haul_truck)} each`, queuing ? `${queuing} QUEUING: too many trucks, or too few shovels` : 'trucks queuing cost money and move nothing', queuing > 0);
-  panelBtn(x + w - 258, y + 63, 118, 'BUY', fmtCash(cfg.cost_haul_truck), pit.money >= cfg.cost_haul_truck, () => attempt(buyTruck(pit, cfg)));
-  panelBtn(x + w - 132, y + 63, 118, 'SELL', `+${fmtCash(cfg.cost_haul_truck * cfg.sell_back)}`, pit.trucks.length > 0, () => attempt(sellTruck(pit, cfg), true));
+  const { x, y, w } = panelFrame('FLEET', 'what you own · buy and sell · close [6]', 7, FLEET_ROW, true), perMin = (n: number): string => `${fmtCash(n * 60)}/min`, t = (loads: number): string => fmtTonnes(loads, cfg.truck_payload_t);
+  const queues = (o: Truck): boolean => (o.st === 'atShovel' && (pit.shovels.find(sh => sh.id === o.tgt)?.queue.indexOf(o.id) ?? 0) > 0) || (o.st === 'atCrusher' && pit.tipQueue[0] !== o.id);
+  /** The BUY and SELL buttons of a row. */
+  const buySell = (ry: number, cost: number, have: number, buy: () => string, sell: () => string): void => {
+    panelBtn(x + w - 258, ry + 9, 118, 'BUY', fmtCash(cost), pit.money >= cost, () => attempt(buy()));
+    panelBtn(x + w - 132, ry + 9, 118, 'SELL', `+${fmtCash(cost * cfg.sell_back)}`, have > 0, () => attempt(sell(), true));
+  };
+  let ry = y;
+  for (const big of [false, true]) { // the two classes of shovel: a large one digs faster and needs the trucks to match
+    const mine = pit.shovels.filter(o => o.big === big), waiting = mine.filter(o => o.st === 'waiting' && o.down <= 0).length;
+    panelRow(x, ry, w, big ? 'Large shovels' : 'Shovels', `${mine.length} owned · loads ${t(1)} in ${loadTime(cfg, big)} s · ${perMin(shovelUpkeep(cfg, big))} each`,
+      waiting ? `${waiting} WAITING for a truck: buy trucks` : big ? `digs ${cfg.big_shovel_rate} times as fast: needs more or larger trucks` : 'a shovel loads one truck at a time', waiting > 0);
+    buySell(ry, shovelCost(cfg, big), mine.length, () => buyShovel(pit, cfg, big), () => sellShovel(pit, cfg, big));
+    ry += FLEET_ROW;
+  }
+  for (const big of [false, true]) { // the two classes of truck: a large one carries more a trip
+    const mine = pit.trucks.filter(o => o.big === big), queuing = mine.filter(queues).length;
+    panelRow(x, ry, w, `Trucks ${t(truckLoads(cfg, big))}`, `${mine.length} owned · carries ${t(truckLoads(cfg, big))} a trip · ${perMin(truckUpkeep(cfg, big))} each`,
+      queuing ? `${queuing} QUEUING: too many trucks, or too few shovels` : big ? 'best on long hauls, loaded by a large shovel' : 'trucks queuing cost money and move nothing', queuing > 0);
+    buySell(ry, truckCost(cfg, big), mine.length, () => buyTruck(pit, cfg, big), () => sellTruck(pit, cfg, big));
+    ry += FLEET_ROW;
+  }
   // hard rock a shovel could dig at once if it were broken, with no rig to drill it
   let held = false;
   for (let i = 0; i < NC && !held; i++) if (pit.plan[i] && needsDrill(pit, i) && !whyNotMine(pit, i)) held = true;
   const rigs = pit.drills.length, drilling = pit.drills.filter(o => o.st === 'drilling').length;
-  panelRow(x, y + 108, w, 'Drill rigs', `${rigs} owned · running cost ${perMin(cfg.upkeep_drill_rig)} each`,
+  panelRow(x, ry, w, 'Drill rigs', `${rigs} owned · running cost ${perMin(cfg.upkeep_drill_rig)} each`,
     !rigs ? (held ? 'HARD ROCK is holding the shovels up: buy a rig' : `bench ${cfg.free_dig_benches + 1} down is hard rock: a rig drills it for the blast`) : pit.holeN ? `${pit.holeN} block${pit.holeN === 1 ? '' : 's'} drilled and waiting for the blast` : drilling ? `${drilling} drilling · a block takes ${cfg.drill_time} s` : pit.drills[0].note || 'moving to the next block', !rigs && held);
-  panelBtn(x + w - 258, y + 117, 118, 'BUY', fmtCash(cfg.cost_drill_rig), pit.money >= cfg.cost_drill_rig, () => attempt(buyDrill(pit, cfg)));
-  panelBtn(x + w - 132, y + 117, 118, 'SELL', `+${fmtCash(cfg.cost_drill_rig * cfg.sell_back)}`, rigs > 0, () => attempt(sellDrill(pit, cfg), true));
-  panelRow(x, y + 162, w, 'Blasting', pit.autoBlast ? `AUTOMATIC: fires at ${cfg.blast_auto_blocks} blocks drilled, or when a shovel runs out` : 'BY HAND: you fire each blast with BLAST [9]',
+  buySell(ry, cfg.cost_drill_rig, rigs, () => buyDrill(pit, cfg), () => sellDrill(pit, cfg));
+  ry += FLEET_ROW;
+  panelRow(x, ry, w, 'Blasting', pit.autoBlast ? `AUTOMATIC: fires at ${cfg.blast_auto_blocks} blocks drilled, or when a shovel runs out` : 'BY HAND: you fire each blast with BLAST [9]',
     `a blast costs ${fmtCash(cfg.blast_cost_fixed)} + ${fmtCash(cfg.blast_cost_block)} a block and stops the pit for ${cfg.blast_clear_time} s`);
-  panelBtn(x + w - 150, y + 171, 136, pit.autoBlast ? 'FIRE BY HAND [B]' : 'GO AUTOMATIC [B]', '', true, toggleAutoBlast);
+  panelBtn(x + w - 150, ry + 9, 136, pit.autoBlast ? 'FIRE BY HAND [B]' : 'GO AUTOMATIC [B]', '', true, toggleAutoBlast);
+  ry += FLEET_ROW;
   const broke = laidUpNow(pit).filter(o => o.why === 'repair').length, many = (n: number, word: string): string => `${n} ${word}${n === 1 ? '' : 's'}`;
   if (pit.breakdowns > 0) ui.careSeen = true;
-  panelRow(x, y + 216, w, 'Maintenance', `machines are serviced at ${pc(pit.serviceAt)} wear · ${many(pit.services, 'service')} · ${many(pit.breakdowns, 'breakdown')}`,
+  panelRow(x, ry, w, 'Maintenance', `machines are serviced at ${pc(pit.serviceAt)} wear · ${many(pit.services, 'service')} · ${many(pit.breakdowns, 'breakdown')}`,
     broke ? `${broke} BROKEN DOWN: a repair costs far more than a service` : `spent: services ${fmtCash(pit.spent.service)} · repairs ${fmtCash(pit.spent.repair)} · fuel ${fmtCash(pit.spent.fuel)}`, broke > 0);
-  panelBtn(x + w - 150, y + 225, 64, '− [-]', '', pit.serviceAt > cfg.service_at_min, () => serviceBy(-1));
-  panelBtn(x + w - 78, y + 225, 64, '[=] +', '', pit.serviceAt < cfg.service_at_max, () => serviceBy(1));
+  panelBtn(x + w - 150, ry + 9, 64, '− [-]', '', pit.serviceAt > cfg.service_at_min, () => serviceBy(-1));
+  panelBtn(x + w - 78, ry + 9, 64, '[=] +', '', pit.serviceAt < cfg.service_at_max, () => serviceBy(1));
 }
 /** A small chart of where a price has been over the last few minutes; the dashed line is the usual price. */
 function sparkline(kind: 'ore' | 'steel', x: number, y: number, w: number, h: number): void {
@@ -587,11 +606,11 @@ function hoverLines(): string[] | null {
   if (i < 0 || ui.box) return null;
   const x = i % NX, y = (i / NX) | 0, perMin = (n: number): string => `${fmtCash(n * 60)}/min`, t = (loads: number): string => fmtTonnes(loads, cfg.truck_payload_t);
   const sel = ui.tool ? null : selected();
-  if (sel && pit.plan[i] && machineAt(mouse.x, mouse.y) < 0) return [`Click: send ${KIND_NAME[sel.kind]} ${sel.n} here`, `the ${areaName(pit, areaCells(pit, i))}`];
+  if (sel && pit.plan[i] && machineAt(mouse.x, mouse.y) < 0) return [`Click: send ${kindName(sel.m)} ${sel.n} here`, `the ${areaName(pit, areaCells(pit, i))}`];
   const sh = pit.shovels.find(o => o.x === x && o.y === y);
-  if (sh) return ['Shovel', shovelState(sh), `loading ${Math.round(sh.util * 100)}% of the last half minute`, `${sh.queue.length} truck${sh.queue.length === 1 ? '' : 's'} here · running cost ${perMin(cfg.upkeep_shovel)} · wear ${pc(sh.wear)}`, `${sentWords(sh)} · click it to send it somewhere`];
+  if (sh) return [kindName(sh), shovelState(sh), `loading ${Math.round(sh.util * 100)}% of the last half minute`, `${sh.queue.length} truck${sh.queue.length === 1 ? '' : 's'} here · running cost ${perMin(shovelUpkeep(cfg, sh.big))} · wear ${pc(sh.wear)}`, `${sentWords(sh)} · click it to send it somewhere`];
   const tr = pit.trucks.find(o => o.x === x && o.y === y);
-  if (tr) return ['Haul Truck', truckState(tr), tr.load ? `carrying ${t(1)} of ${tr.load === 'ore' ? `iron ore at ${tr.fe.toFixed(1)}% Fe` : tr.load === 'coal' ? 'coal' : 'waste rock'}` : 'empty', `running cost ${perMin(cfg.upkeep_haul_truck)} · wear ${pc(tr.wear)} · fuel ${pc(tr.fuel)}`, `${sentWords(tr)} · click it to send it somewhere`];
+  if (tr) return [kindName(tr), truckState(tr), tr.load ? `carrying ${t(tr.n)} of ${tr.load === 'ore' ? `iron ore at ${tr.fe.toFixed(1)}% Fe` : tr.load === 'coal' ? 'coal' : 'waste rock'}` : 'empty', `running cost ${perMin(truckUpkeep(cfg, tr.big))} · wear ${pc(tr.wear)} · fuel ${pc(tr.fuel)}`, `${sentWords(tr)} · click it to send it somewhere`];
   const dr = pit.drills.find(o => o.x === x && o.y === y);
   if (dr) return ['Drill Rig', drillState(dr), `${pit.holeN} block${pit.holeN === 1 ? '' : 's'} drilled and waiting for the blast`, `running cost ${perMin(cfg.upkeep_drill_rig)} · wear ${pc(dr.wear)}`, `${sentWords(dr)} · click it to send it somewhere`];
   const at = plantAt(i), click = 'click to open PLANT [8]';
@@ -667,7 +686,7 @@ function drawHUD(t: number): void {
   board.push(['WORKSHOP', `${out ? `${out} down` : 'all fit'} · service at ${pc(pit.serviceAt)} wear`]);
   if (pit.drills.length || pit.holeN) board.push(['DRILL & BLAST', `${pit.drills.length} rig${pit.drills.length === 1 ? '' : 's'} · ${pit.holeN} drilled${pit.autoBlast ? ' · auto' : ''}`]);
   if (pit.mill) board.splice(5, 0, ['COAL MINED', fmtTonnes(pit.moved.coal, cfg.truck_payload_t)], ['STEEL', `${fmtTonnes(pit.made, cfg.truck_payload_t)} made · ${pit.millOn ? 'mill running' : 'mill stopped'}`]);
-  const bw = 292, bx = W - bw - 12, by = BAR_H + 12;
+  const bw = BOARD_W, bx = W - bw - 12, by = BAR_H + 12;
   rrect(bx, by, bw, board.length * 20 + 14, 6, 'rgba(18,14,10,0.88)', '#4a3d2e', 1);
   board.forEach(([k, v], n) => { text(k, bx + 12, by + 17 + n * 20, 12, '#b9a98f', 'left', true); text(v, bx + bw - 12, by + 17 + n * 20, 14, n === 0 ? '#f2c21b' : '#f6ecd8', 'right', n === 0); });
   if (ui.survey) { rrect(bx, by + board.length * 20 + 20, bw, 24, 5, 'rgba(60,14,40,0.9)', '#ff4fa0', 1); text('SURVEY ON [G]: pink is iron ore, teal is coal', bx + bw / 2, by + board.length * 20 + 32, 12, '#ffd0e6', 'center', true); }
@@ -792,7 +811,7 @@ function drawFrame(): void {
   ui.hover = scene !== 'title' && mouse.over && !overUI(mouse.x, mouse.y) && !ui.drag ? pickAt(mouse.x, mouse.y) : -1;
   const chosen = scene === 'title' ? null : selected();
   const areas = { home: chosen ? areaCells(pit, chosen.m.home) : [], aim: chosen && !ui.tool && ui.hover >= 0 && pit.plan[ui.hover] ? areaCells(pit, ui.hover) : [] };
-  view.sync(pit, { time: t, hour: hourNow(), survey: ui.survey, select: chosen ? ui.sel : -1, areas, shake: ui.shake, ground: cfg, drillTime: cfg.drill_time, hover: ui.tool || ui.hover < 0 ? ui.hover : -1, box: ui.box, loadTime: cfg.shovel_load_time, hopperSize: hopperSize(pit, cfg), yardSize: yardSize(pit, cfg), trainSize: trainSize(pit, cfg), trainTravel: cfg.train_travel, conveyorTime: cfg.conveyor_time, coalBunker: cfg.coal_bunker, steelYard: cfg.steel_yard_capacity });
+  view.sync(pit, { time: t, hour: hourNow(), survey: ui.survey, select: chosen ? ui.sel : -1, areas, shake: ui.shake, ground: cfg, drillTime: cfg.drill_time, hover: ui.tool || ui.hover < 0 ? ui.hover : -1, box: ui.box, loadTime: cfg.shovel_load_time, bigRate: cfg.big_shovel_rate, hopperSize: hopperSize(pit, cfg), yardSize: yardSize(pit, cfg), trainSize: trainSize(pit, cfg), trainTravel: cfg.train_travel, conveyorTime: cfg.conveyor_time, coalBunker: cfg.coal_bunker, steelYard: cfg.steel_yard_capacity });
   view.render();
   ctx.clearRect(0, 0, W, H);
   // the corners fall away a little, like a photograph

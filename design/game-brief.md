@@ -76,6 +76,7 @@ Minutes 0–3 easy (hand mining, drills). Minutes 3–6 the crusher and trucks a
 - [x] Drill and blast: the top two benches dig as they are, the rock below is hard. A DRILL RIG (FLEET [6]) drills it and BLAST [9] breaks it, with a flash, dust and a shake; a few big blasts cost less than many small ones, and blasting can be set to automatic *(you said: do them all — improvement 3)*
 - [x] Detailed machines and life on site: haul trucks, shovels, drill rigs and the train have turning wheels, stairs, handrails, hydraulic rams and a working bucket; a water cart, a grader and light vehicles drive the haul roads, workers walk the plant, engines hum and the train sounds its horn
 - [x] Breakdowns, fuel and maintenance: machines wear as they work and can break down; a breakdown costs about five times a planned service. You set the wear at which machines are serviced in FLEET [6] (Maintenance). Haul trucks burn fuel and fill up at the workshop, two at a time *(you said: do them all — improvement 4)*
+- [x] Equipment choices: two classes of shovel and of haul truck, bought and sold in FLEET [6]. A 400 t truck carries two loads a trip; a large shovel loads twice as fast. Each costs more to buy, run and mend, and pays only when the other is there to match it *(you said: do them all — improvement 5)*
 
 ## Your systems
 - money, costs and sales (business) · in the slice

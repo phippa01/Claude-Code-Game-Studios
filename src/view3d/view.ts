@@ -148,6 +148,8 @@ export function createView(canvas: HTMLCanvasElement, fine = true): {
   }
   // dust behind moving trucks, diesel smoke from engines under load, spray behind the water cart:
   // soft puffs that swell, drift up and thin out
+  /** How many times a standard machine's size a large truck or shovel is drawn. */
+  const BIG = 1.3;
   const DUST = 640, DUST_EVERY = 0.2, ROAD = 0, SMOKE = 1, SPRAY = 2;
   /** Each kind of puff: its colour, how long it lasts in seconds, and how far it climbs. */
   const PUFF = [{ c: col('#e3bd96'), life: 1.9, rise: 1.3 }, { c: col('#3d3a38'), life: 1.2, rise: 2.6 }, { c: col('#c3d0d8'), life: 0.6, rise: 0.2 }];
@@ -246,6 +248,9 @@ export function createView(canvas: HTMLCanvasElement, fine = true): {
   /** A point of a machine heading at an angle, in the world: lx ahead of its middle, lz to its right. */
   const reach = (g: THREE.Group, ang: number, lx: number, lz: number): { x: number; z: number } => ({ x: g.position.x + Math.cos(ang) * lx - Math.sin(ang) * lz, z: g.position.z + Math.sin(ang) * lx + Math.cos(ang) * lz });
 
+  /** A machine's model at the size of its class: a large truck or shovel is the same machine, bigger. */
+  const sized = (g: THREE.Group, big: boolean): THREE.Group => { if (big) g.scale.setScalar(BIG); return g; };
+
   function syncTruck(p: Pit, tr: Truck, g: THREE.Group): void {
     const parts = g.userData as TruckParts;
     place(tr, g.position);
@@ -253,7 +258,7 @@ export function createView(canvas: HTMLCanvasElement, fine = true): {
     const sh = tr.st === 'atShovel' ? p.shovels.find(o => o.id === tr.tgt) : undefined;
     if (sh) want = sh.ang + Math.PI; else if (tr.st === 'atCrusher' || tr.st === 'atMill') want = Math.PI; else if (tr.st === 'atShop') want = 0; // nose to the workshop doors
     const ang = turn(g, want, 0.22); // the heading eases round a corner
-    if (sh) { const k = sh.queue.indexOf(tr.id); g.position.x += -Math.sin(sh.ang) * 1.9 - Math.cos(sh.ang) * k * 3.3; g.position.z += Math.cos(sh.ang) * 1.9 - Math.sin(sh.ang) * k * 3.3; }
+    if (sh) { const k = sh.queue.indexOf(tr.id); const side = 1.9 * (sh.big ? BIG : 1) + (tr.big ? 0.35 : 0), back = k * 3.3 * (tr.big ? BIG : 1); g.position.x += -Math.sin(sh.ang) * side - Math.cos(sh.ang) * back; g.position.z += Math.cos(sh.ang) * side - Math.sin(sh.ang) * back; }
     else if (tr.st === 'atCrusher' || tr.st === 'atMill') { const k = Math.max(0, (tr.st === 'atMill' ? p.coalQueue : p.tipQueue).indexOf(tr.id)); g.position.x -= k * 3.4; g.position.z += k ? 1.3 : 0; }
     else if (tr.st === 'atShop') { const k = Math.max(0, p.shopQueue.indexOf(tr.id)); g.position.x += CELL * 0.9 - (k >> 1) * 4.4; g.position.z += (k & 1) * 3.6; } // two abreast at the doors, the rest behind
     else if (tr.path.length) { g.position.x += -Math.sin(ang) * 0.45; g.position.z += Math.cos(ang) * 0.45; } // keep right
@@ -269,6 +274,9 @@ export function createView(canvas: HTMLCanvasElement, fine = true): {
     parts.beacon.visible = tr.down > 0 ? (p.t * 4 + tr.id * 0.37) % 1 < 0.5 : (p.t * 1.6 + tr.id * 0.37) % 1 < 0.5; // out of action, it flashes fast
   }
 
+  /** How far a shovel is through the pass of its bucket, 0 to 1: a standard shovel takes three passes to a load, a large one takes one. */
+  const passPhase = (sh: Shovel, f: ViewFrame): number => (sh.big ? sh.t / (f.loadTime / f.bigRate) : sh.t / f.loadTime * 3) % 1;
+
   function syncShovel(p: Pit, sh: Shovel, g: THREE.Group, f: ViewFrame): void {
     place(sh, g.position); g.position.x += Math.sin(sh.ang) * 0.45; g.position.z -= Math.cos(sh.ang) * 0.45; settle(p, g);
     const parts = g.userData as ShovelParts;
@@ -276,7 +284,7 @@ export function createView(canvas: HTMLCanvasElement, fine = true): {
     g.rotation.y = -turn(g, sh.ang, 0.12);
     let dip = 0, out = 0, curl = -0.2, full = false;
     if (sh.st === 'loading') { // three passes a truck: crowd the bucket into the face, swing to the truck, tip it out, swing back
-      const ph = (sh.t / f.loadTime * 3) % 1, swing = ph < 0.35 ? 0 : ph < 0.55 ? (ph - 0.35) / 0.2 : ph < 0.8 ? 1 : 1 - (ph - 0.8) / 0.2;
+      const ph = passPhase(sh, f), swing = ph < 0.35 ? 0 : ph < 0.55 ? (ph - 0.35) / 0.2 : ph < 0.8 ? 1 : 1 - (ph - 0.8) / 0.2;
       parts.top.rotation.y = -swing * 1.75;
       dip = ph < 0.35 ? Math.sin(ph / 0.35 * Math.PI) * 0.45 : 0;
       out = ph < 0.35 ? ph / 0.35 * 0.6 : ph < 0.55 ? 0.6 : ph < 0.8 ? 0.6 - (ph - 0.55) / 0.25 * 0.6 : 0;
@@ -329,11 +337,11 @@ export function createView(canvas: HTMLCanvasElement, fine = true): {
     boom.intensity = since < 0 ? 260 : 260 * Math.max(0, 1 - since / 0.3);
   }
 
-  function syncFleet<T extends { id: number }>(list: T[], pool: Map<number, THREE.Group>, make: () => THREE.Group, each: (v: T, g: THREE.Group) => void): void {
+  function syncFleet<T extends { id: number }>(list: T[], pool: Map<number, THREE.Group>, make: (v: T) => THREE.Group, each: (v: T, g: THREE.Group) => void): void {
     for (const [id, g] of pool) if (!list.some(v => v.id === id)) { scene.remove(g); pool.delete(id); }
     for (const v of list) {
       let g = pool.get(v.id);
-      if (!g) { g = make(); pool.set(v.id, g); scene.add(g); }
+      if (!g) { g = make(v); pool.set(v.id, g); scene.add(g); }
       each(v, g);
     }
   }
@@ -349,9 +357,9 @@ export function createView(canvas: HTMLCanvasElement, fine = true): {
       picked = p;
       if (p.ver !== builtVer || f.survey !== builtSurvey) { land.rebuild(p, f.survey); plantOut(p); setHoles(p); builtVer = p.ver; builtSurvey = f.survey; }
       rebuildOverlay(p, f);
-      syncFleet(p.trucks, trucks, makeTruck, (v, g) => syncTruck(p, v, g));
-      syncFleet(p.shovels, shovels, makeShovel, (v, g) => syncShovel(p, v, g, f));
-      syncFleet(p.drills, drills, makeDrill, (v, g) => syncDrill(p, v, g, f));
+      syncFleet(p.trucks, trucks, v => sized(makeTruck(), v.big), (v, g) => syncTruck(p, v, g));
+      syncFleet(p.shovels, shovels, v => sized(makeShovel(), v.big), (v, g) => syncShovel(p, v, g, f));
+      syncFleet(p.drills, drills, () => makeDrill(), (v, g) => syncDrill(p, v, g, f));
       syncBlast(p);
       const rovers = roving = life.sync(p, f.ground, f.time, (X, Z) => groundAt(p, X, Z));
       if (p.t < puffT) { puffs.length = 0; puffSlot = -1; } // a new mine
@@ -369,14 +377,14 @@ export function createView(canvas: HTMLCanvasElement, fine = true): {
           if (tr.why === 'repair') { const s = reach(g, a, TRUCK_STACK.x, TRUCK_STACK.z); puff(s.x, g.position.y + TRUCK_STACK.y, s.z, 1.1, 6000 + tr.id, SMOKE); } // a broken-down truck smokes
           if (moving) puff(g.position.x - Math.cos(tr.ang) * 1.3, g.position.y + 0.3, g.position.z - Math.sin(tr.ang) * 1.3, 1, tr.id);
           else if (tr.tip > 0.4 && tr.load) puff(g.position.x - Math.cos(a) * 2.4, g.position.y + 0.6, g.position.z - Math.sin(a) * 2.4, 1.7, tr.id); // the load going over the edge
-          if (moving && tr.load) { const s = reach(g, a, TRUCK_STACK.x, TRUCK_STACK.z); puff(s.x, g.position.y + TRUCK_STACK.y, s.z, 0.42, 3000 + tr.id, SMOKE); } // a loaded truck works its engine hard
+          if (moving && tr.load) { const k = g.scale.x, s = reach(g, a, TRUCK_STACK.x * k, TRUCK_STACK.z * k); puff(s.x, g.position.y + TRUCK_STACK.y * k, s.z, 0.42 * k, 3000 + tr.id, SMOKE); } // a loaded truck works its engine hard
         }
         for (const sh of p.shovels) {
           if (sh.why === 'repair') { const g = shovels.get(sh.id)!; puff(g.position.x, g.position.y + SHOVEL_STACK.y, g.position.z, 1.2, 6000 + sh.id, SMOKE); }
           if (sh.st !== 'loading' || sh.down > 0) continue;
-          const g = shovels.get(sh.id)!, top = (g.userData as ShovelParts).top, s = reach(g, ((g.userData.ang as number | undefined) ?? sh.ang) - top.rotation.y, SHOVEL_STACK.x, SHOVEL_STACK.z);
-          puff(s.x, g.position.y + SHOVEL_STACK.y, s.z, 0.5, 4000 + sh.id, SMOKE);
-          if (sh.tgt >= 0 && (sh.t / f.loadTime * 3) % 1 < 0.4) puff(wx(sh.tgt % NX) + CELL / 2, p.h[sh.tgt] * BENCH + 0.3, wz((sh.tgt / NX) | 0) + CELL / 2, 1.4, 1000 + sh.id); // the bucket biting the face
+          const g = shovels.get(sh.id)!, top = (g.userData as ShovelParts).top, k = g.scale.x, s = reach(g, ((g.userData.ang as number | undefined) ?? sh.ang) - top.rotation.y, SHOVEL_STACK.x * k, SHOVEL_STACK.z * k);
+          puff(s.x, g.position.y + SHOVEL_STACK.y * k, s.z, 0.5 * k, 4000 + sh.id, SMOKE);
+          if (sh.tgt >= 0 && passPhase(sh, f) < 0.4) puff(wx(sh.tgt % NX) + CELL / 2, p.h[sh.tgt] * BENCH + 0.3, wz((sh.tgt / NX) | 0) + CELL / 2, 1.4, 1000 + sh.id); // the bucket biting the face
         }
         for (const dr of p.drills) if (dr.why === 'repair') { const g = drills.get(dr.id)!; puff(g.position.x, g.position.y + 2.2, g.position.z, 1.1, 6000 + dr.id, SMOKE); }
         for (const dr of p.drills) if (dr.st === 'drilling') { const g = drills.get(dr.id)!, s = reach(g, dr.ang, 1, 0.3); puff(s.x, g.position.y + 0.2, s.z, 0.8, 2000 + dr.id); } // cuttings blown out of the hole
@@ -397,7 +405,7 @@ export function createView(canvas: HTMLCanvasElement, fine = true): {
       plant.sync(p, f);
       const chosen = trucks.get(f.select) ?? shovels.get(f.select) ?? drills.get(f.select);
       ring.visible = !!chosen;
-      if (chosen) { ring.position.set(chosen.position.x, chosen.position.y + 0.12, chosen.position.z); ring.scale.setScalar((shovels.has(f.select) ? 1.25 : 1) * (1 + 0.06 * Math.sin(f.time * 6))); }
+      if (chosen) { ring.position.set(chosen.position.x, chosen.position.y + 0.12, chosen.position.z); ring.scale.setScalar((shovels.has(f.select) ? 1.25 : 1) * chosen.scale.x * (1 + 0.06 * Math.sin(f.time * 6))); }
       clouds.forEach((g, k) => { g.position.x = ((g.userData.x as number) + f.time * (2 + k % 3) + 1300) % 2600 - 1300; });
       const cp = Math.cos(cam.pitch);
       camera.position.set(cam.tx + cam.dist * cp * Math.sin(cam.yaw), cam.dist * Math.sin(cam.pitch), cam.tz + cam.dist * cp * Math.cos(cam.yaw));

@@ -11,7 +11,7 @@ import {
   COAL, DEPTH, DX4, DY4, NC, NX, ORE, PLANT, blockKind, canDrive, cell, driveField, inGrid, makeGround, makeRng, moveTime, pathFrom,
   oreBelow, whyNotDump, whyNotMine,
 } from './terrain';
-import { charge, fresh, laidUp, runDry, serviceHere, wantsShop, work } from './care';
+import { careFactor, charge, fresh, laidUp, runDry, serviceHere, wantsShop, work } from './care';
 import type { Condition } from './care';
 import type { Field, Ground, GroundCfg, Kind } from './terrain';
 
@@ -22,6 +22,14 @@ export interface PitCfg extends GroundCfg {
   truck_payload_t: number;
   cost_shovel: number;
   cost_haul_truck: number;
+  cost_big_shovel: number;
+  cost_big_truck: number;
+  upkeep_big_shovel: number;
+  upkeep_big_truck: number;
+  big_shovel_rate: number;
+  big_truck_loads: number;
+  big_truck_fuel_factor: number;
+  big_care_factor: number;
   sell_back: number;
   upkeep_shovel: number;
   upkeep_haul_truck: number;
@@ -156,9 +164,11 @@ export interface Shovel extends Condition {
   queue: number[];
   note: string;
   ang: number;
+  /** A large shovel: it loads faster, and costs more to buy, run and mend. */
+  big: boolean;
 }
 
-/** A haul truck: one load at a time, ore to the crusher, coal to the mill or waste to the dump. Between loads it calls at the workshop for fuel and service. */
+/** A haul truck: it carries ore to the crusher, coal to the mill or waste to the dump, one load at a time or, for a large one, several. Between trips it calls at the workshop for fuel and service. */
 export interface Truck extends Condition {
   id: number;
   x: number; y: number;
@@ -168,6 +178,10 @@ export interface Truck extends Condition {
   /** How full its tank is, 0 to 1. */
   fuel: number;
   load: Kind | null;
+  /** Loads on board: 0 when empty, up to what its class carries. */
+  n: number;
+  /** A large truck: it carries more loads a trip, and costs more to buy, run, fuel and mend. */
+  big: boolean;
   /** The grade of the ore it carries, in % Fe; 0 for anything else. */
   fe: number;
   /** A marked cell of the area the player sent it to, or -1 while it goes wherever it is loaded soonest. */
@@ -355,19 +369,32 @@ export function markDump(p: Pit, i: number, on: boolean): string {
   return '';
 }
 
-/** Buys a shovel, delivered to the yard. Returns why not, or ''. */
-export function buyShovel(p: Pit, c: PitCfg): string {
-  if (p.money < c.cost_shovel) return 'Not enough cash for a shovel';
-  p.money -= c.cost_shovel;
-  p.shovels.push({ id: p.nextId++, x: PLANT.yard.x, y: PLANT.yard.y, s: 0, path: [], tgt: -1, stand: -1, pit: -1, home: -1, st: 'idle', t: 0, util: 0, queue: [], note: '', ang: Math.PI, ...fresh() });
+/** What a shovel of a class costs to buy, in $. */
+export const shovelCost = (c: PitCfg, big: boolean): number => (big ? c.cost_big_shovel : c.cost_shovel);
+/** What a haul truck of a class costs to buy, in $. */
+export const truckCost = (c: PitCfg, big: boolean): number => (big ? c.cost_big_truck : c.cost_haul_truck);
+/** What a shovel of a class costs to run, in $ a second. */
+export const shovelUpkeep = (c: PitCfg, big: boolean): number => (big ? c.upkeep_big_shovel : c.upkeep_shovel);
+/** What a haul truck of a class costs to run, in $ a second. */
+export const truckUpkeep = (c: PitCfg, big: boolean): number => (big ? c.upkeep_big_truck : c.upkeep_haul_truck);
+/** How many loads a haul truck of a class carries a trip. */
+export const truckLoads = (c: PitCfg, big: boolean): number => (big ? c.big_truck_loads : 1);
+/** Seconds a shovel of a class takes to put one load on a truck. */
+export const loadTime = (c: PitCfg, big: boolean): number => c.shovel_load_time / (big ? c.big_shovel_rate : 1);
+
+/** Buys a shovel, a large one if asked, delivered to the yard. Returns why not, or ''. */
+export function buyShovel(p: Pit, c: PitCfg, big = false): string {
+  if (p.money < shovelCost(c, big)) return `Not enough cash for a ${big ? 'large ' : ''}shovel`;
+  p.money -= shovelCost(c, big);
+  p.shovels.push({ id: p.nextId++, x: PLANT.yard.x, y: PLANT.yard.y, s: 0, path: [], tgt: -1, stand: -1, pit: -1, home: -1, st: 'idle', t: 0, util: 0, queue: [], note: '', ang: Math.PI, big, ...fresh() });
   return '';
 }
 
-/** Buys a haul truck, delivered to the yard. Returns why not, or ''. */
-export function buyTruck(p: Pit, c: PitCfg): string {
-  if (p.money < c.cost_haul_truck) return 'Not enough cash for a haul truck';
-  p.money -= c.cost_haul_truck;
-  p.trucks.push({ id: p.nextId++, x: PLANT.yard.x, y: PLANT.yard.y, s: 0, path: [], st: 'idle', load: null, fe: 0, home: -1, tgt: -1, t: 0, wait: 0, tip: 0, note: '', ang: Math.PI, fuel: 1, ...fresh() });
+/** Buys a haul truck, a large one if asked, delivered to the yard. Returns why not, or ''. */
+export function buyTruck(p: Pit, c: PitCfg, big = false): string {
+  if (p.money < truckCost(c, big)) return `Not enough cash for a ${big ? 'large ' : ''}haul truck`;
+  p.money -= truckCost(c, big);
+  p.trucks.push({ id: p.nextId++, x: PLANT.yard.x, y: PLANT.yard.y, s: 0, path: [], st: 'idle', load: null, n: 0, big, fe: 0, home: -1, tgt: -1, t: 0, wait: 0, tip: 0, note: '', ang: Math.PI, fuel: 1, ...fresh() });
   return '';
 }
 
@@ -527,23 +554,27 @@ export function sendTo(p: Pit, id: number, i: number): string {
   return '';
 }
 
-/** Sells a haul truck for part of its price: an empty one if there is one. Returns why not, or ''. */
-export function sellTruck(p: Pit, c: PitCfg): string {
-  if (!p.trucks.length) return 'No haul truck to sell';
-  let k = -1;
-  for (let i = p.trucks.length - 1; i >= 0; i--) if (!p.trucks[i].load) { k = i; break; }
-  if (k < 0) k = p.trucks.length - 1;
-  leaveQueues(p, p.trucks[k].id);
+/** Sells a haul truck for part of its price: of one class if it is given, and an empty one if there is one. Returns why not, or ''. */
+export function sellTruck(p: Pit, c: PitCfg, big?: boolean): string {
+  const mine = (tr: Truck): boolean => big === undefined || tr.big === big;
+  let k = -1, any = -1;
+  for (let i = p.trucks.length - 1; i >= 0 && k < 0; i--) if (mine(p.trucks[i])) { if (any < 0) any = i; if (!p.trucks[i].load) k = i; }
+  if (k < 0) k = any;
+  if (k < 0) return `No ${big ? 'large ' : ''}haul truck to sell`;
+  const tr = p.trucks[k];
+  leaveQueues(p, tr.id);
   p.trucks.splice(k, 1);
-  p.money += c.cost_haul_truck * c.sell_back;
+  p.money += truckCost(c, tr.big) * c.sell_back;
   return '';
 }
 
-/** Sells the newest shovel for part of its price. Returns why not, or ''. */
-export function sellShovel(p: Pit, c: PitCfg): string {
-  const sh = p.shovels.pop();
-  if (!sh) return 'No shovel to sell';
-  p.money += c.cost_shovel * c.sell_back;
+/** Sells the newest shovel, of one class if it is given, for part of its price. Returns why not, or ''. */
+export function sellShovel(p: Pit, c: PitCfg, big?: boolean): string {
+  let k = p.shovels.length - 1;
+  while (k >= 0 && big !== undefined && p.shovels[k].big !== big) k--;
+  if (k < 0) return `No ${big ? 'large ' : ''}shovel to sell`;
+  const [sh] = p.shovels.splice(k, 1);
+  p.money += shovelCost(c, sh.big) * c.sell_back;
   return '';
 }
 
@@ -559,7 +590,7 @@ export function sellDrill(p: Pit, c: PitCfg): string {
 
 /** Running costs in $ a second: the plant, the mill, and every shovel, truck and drill rig, working or not. */
 export function upkeep(p: Pit, c: PitCfg): number {
-  return c.upkeep_plant + (p.mill ? c.upkeep_steel_mill : 0) + p.shovels.length * c.upkeep_shovel + p.trucks.length * c.upkeep_haul_truck + p.drills.length * c.upkeep_drill_rig;
+  return c.upkeep_plant + (p.mill ? c.upkeep_steel_mill : 0) + p.shovels.reduce((a, o) => a + shovelUpkeep(c, o.big), 0) + p.trucks.reduce((a, o) => a + truckUpkeep(c, o.big), 0) + p.drills.length * c.upkeep_drill_rig;
 }
 
 /** Waste loads moved for each load of ore: the strip ratio so far. */
@@ -734,10 +765,11 @@ function stepShovel(p: Pit, c: PitCfg, sh: Shovel, dt: number): void {
       if (head) {
         sh.st = 'loading'; loading = true;
         sh.t += dt; work(p, c, sh, 'shovel', dt);
-        if (sh.t >= c.shovel_load_time) {
+        if (sh.t >= loadTime(c, sh.big)) {
           sh.t = 0;
           const kind = digKind(p, c, sh.tgt);
-          head.load = kind; head.fe = kind === 'ore' ? gradeAt(p, c, sh.tgt) : 0; p.moved[kind]++;
+          head.fe = kind === 'ore' ? (head.fe * head.n + gradeAt(p, c, sh.tgt)) / (head.n + 1) : 0; // loads of different grades blend in the tray
+          head.load = kind; head.n++; p.moved[kind]++;
           const left = (p.left[sh.tgt] || c.block_loads) - 1;
           p.left[sh.tgt] = left;
           if (left <= 0) { // the block is gone: the one under it may be hard rock
@@ -745,8 +777,9 @@ function stepShovel(p: Pit, c: PitCfg, sh: Shovel, dt: number): void {
             p.loose[sh.tgt] = -p.h[sh.tgt] < c.free_dig_benches ? 1 : 0; p.holes[sh.tgt] = 0;
             if (whyNotMine(p, sh.tgt) === 'This is the bottom of the pit') p.plan[sh.tgt] = 0;
           }
-          sh.queue.shift();
-          head.st = 'idle'; head.t = 0; head.tgt = -1; head.wait = 0;
+          // a large truck stays for another load of the same kind while the shovel has one to give
+          const more = head.n < truckLoads(c, head.big) && !!p.plan[sh.tgt] && !whyNotDig(p, sh.tgt) && digKind(p, c, sh.tgt) === kind;
+          if (!more) { sh.queue.shift(); head.st = 'idle'; head.t = 0; head.tgt = -1; head.wait = 0; }
           p.events.push('load');
         }
       } else { sh.st = 'waiting'; sh.t = 0; }
@@ -810,6 +843,21 @@ function stepDrill(p: Pit, c: PitCfg, dr: Drill, dt: number): void {
  * Sends an empty truck to the shovel where it will be loaded soonest: the drive, then the trucks
  * ahead. A truck the player sent to an area takes only the shovels working there, while any is.
  */
+/**
+ * Seconds a shovel has to spend on the trucks ahead of one: the loads still to go into those
+ * in its queue and, unless only the queue is asked for, into those on their way to it.
+ */
+function queueTime(p: Pit, c: PitCfg, sh: Shovel, tr: Truck, queueOnly = false): number {
+  const place = sh.queue.indexOf(tr.id);
+  let loads = 0;
+  for (const o of p.trucks) {
+    if (o === tr || o.tgt !== sh.id) continue;
+    const k = sh.queue.indexOf(o.id);
+    if (k >= 0 ? place < 0 || k < place : o.st === 'toShovel' && !queueOnly) loads += truckLoads(c, o.big) - o.n;
+  }
+  return loads * loadTime(c, sh.big);
+}
+
 function seekShovel(p: Pit, c: PitCfg, tr: Truck, f: Field, not?: Shovel): boolean {
   tr.home = anchor(p, tr.home);
   const reg = tr.home >= 0 ? patches(p) : null, sent = reg ? reg[tr.home] : 0;
@@ -817,9 +865,8 @@ function seekShovel(p: Pit, c: PitCfg, tr: Truck, f: Field, not?: Shovel): boole
   for (const only of sent ? [true, false] : [false]) {
     for (const sh of p.shovels) {
       if (sh === not || sh.tgt < 0 || f.time[sh.stand] === Infinity || (only && reg![sh.tgt] !== sent)) continue;
-      let ahead = sh.queue.length;
-      for (const o of p.trucks) if (o !== tr && o.st === 'toShovel' && o.tgt === sh.id) ahead++;
-      const w = f.time[sh.stand] + ahead * c.shovel_load_time + sh.down; // a shovel that is laid up is that much further away
+      // the drive, the trucks ahead, and its own loading: a large truck is filled sooner by a large shovel
+      const w = f.time[sh.stand] + queueTime(p, c, sh, tr) + truckLoads(c, tr.big) * loadTime(c, sh.big) + sh.down; // a shovel that is laid up is that much further away
       if (w < bw) { bw = w; best = sh; }
     }
     if (best) break;
@@ -905,8 +952,8 @@ function stepTruck(p: Pit, c: PitCfg, tr: Truck, dt: number): void {
           const f = driveField(p, here, false, c);
           let other = Infinity;
           const reg = tr.home >= 0 ? patches(p) : null, stay = reg !== null && reg[tr.home] > 0 && reg[sh.tgt] === reg[tr.home]; // sent here: only another shovel of this area will do
-          for (const o of p.shovels) if (o !== sh && o.tgt >= 0 && !(stay && reg![o.tgt] !== reg![tr.home])) { let ahead = o.queue.length; for (const q of p.trucks) if (q.st === 'toShovel' && q.tgt === o.id) ahead++; other = Math.min(other, f.time[o.stand] + ahead * c.shovel_load_time); }
-          if (other < place * c.shovel_load_time) { leaveQueues(p, tr.id); seekShovel(p, c, tr, f, sh); }
+          for (const o of p.shovels) if (o !== sh && o.tgt >= 0 && !(stay && reg![o.tgt] !== reg![tr.home])) other = Math.min(other, f.time[o.stand] + queueTime(p, c, o, tr));
+          if (other < queueTime(p, c, sh, tr, true)) { leaveQueues(p, tr.id); seekShovel(p, c, tr, f, sh); }
         }
       }
       break;
@@ -918,9 +965,9 @@ function stepTruck(p: Pit, c: PitCfg, tr: Truck, dt: number): void {
     case 'atCrusher':
       if (p.tipQueue[0] !== tr.id) { tr.wait += dt; break; }
       tr.ang = Math.atan2(PLANT.crusher.y + 1 - tr.y - 0.5, PLANT.crusher.x - tr.x) + Math.PI; // back up to the hopper
-      if (p.hopper < hopperSize(p, c)) {
+      if (p.hopper + tr.n <= Math.max(hopperSize(p, c), tr.n)) {
         tipping = true; tr.t += dt;
-        if (tr.t >= c.haul_dump_time) { p.hopper++; p.hopperFe += tr.fe || c.grade_benchmark; tr.load = null; tr.fe = 0; p.tipQueue.shift(); tr.st = 'idle'; tr.t = 0; p.events.push('tip'); }
+        if (tr.t >= c.haul_dump_time) { p.hopper += tr.n; p.hopperFe += (tr.fe || c.grade_benchmark) * tr.n; tr.load = null; tr.n = 0; tr.fe = 0; p.tipQueue.shift(); tr.st = 'idle'; tr.t = 0; p.events.push('tip'); }
       } else tr.wait += dt;
       break;
     case 'toMill':
@@ -930,9 +977,9 @@ function stepTruck(p: Pit, c: PitCfg, tr: Truck, dt: number): void {
     case 'atMill':
       if (p.coalQueue[0] !== tr.id) { tr.wait += dt; break; }
       tr.ang = Math.PI; // back up to the bunker, which is east of the tip
-      if (p.coal < c.coal_bunker) {
+      if (p.coal + tr.n <= Math.max(c.coal_bunker, tr.n)) {
         tipping = true; tr.t += dt;
-        if (tr.t >= c.haul_dump_time) { p.coal++; tr.load = null; p.coalQueue.shift(); tr.st = 'idle'; tr.t = 0; p.events.push('tip'); }
+        if (tr.t >= c.haul_dump_time) { p.coal += tr.n; tr.load = null; tr.n = 0; p.coalQueue.shift(); tr.st = 'idle'; tr.t = 0; p.events.push('tip'); }
       } else tr.wait += dt;
       break;
     case 'toDump':
@@ -950,8 +997,8 @@ function stepTruck(p: Pit, c: PitCfg, tr: Truck, dt: number): void {
       tr.note = service ? 'In the workshop: service and fuel' : 'Filling up';
       tr.t += dt;
       if (tr.t >= c.refuel_time + (service ? c.service_time_truck : 0)) {
-        charge(p, (1 - tr.fuel) * c.fuel_tank_cost, 'fuel'); tr.fuel = 1;
-        if (service) { charge(p, c.service_cost_truck, 'service'); tr.wear = 0; p.services++; }
+        charge(p, (1 - tr.fuel) * c.fuel_tank_cost * (tr.big ? c.big_truck_fuel_factor : 1), 'fuel'); tr.fuel = 1;
+        if (service) { charge(p, c.service_cost_truck * careFactor(c, tr), 'service'); tr.wear = 0; p.services++; }
         leaveQueues(p, tr.id); tr.st = 'idle'; tr.t = 0; tr.note = '';
       }
       break;
@@ -959,8 +1006,8 @@ function stepTruck(p: Pit, c: PitCfg, tr: Truck, dt: number): void {
     case 'atDump':
       tipping = true; tr.t += dt;
       if (tr.t >= c.haul_dump_time) {
-        tr.load = null;
-        if (++p.fill[here] >= c.block_loads && !whyNotDump(p, here, c.dump_max_height)) { p.fill[here] = 0; p.h[here]++; p.ver++; }
+        p.fill[here] += tr.n; tr.load = null; tr.n = 0;
+        if (p.fill[here] >= c.block_loads && !whyNotDump(p, here, c.dump_max_height)) { p.fill[here] -= c.block_loads; p.h[here]++; p.ver++; }
         tr.st = 'idle'; tr.t = 0; p.events.push('tip');
       }
       break;
@@ -1001,7 +1048,7 @@ function stepPlant(p: Pit, c: PitCfg, dt: number): void {
   while (p.belt.length && p.belt[0] >= c.conveyor_time) { p.belt.shift(); p.stockFe += p.beltFe.shift() ?? c.grade_benchmark; p.stock++; }
   // the mill calls for coal when its bunker is half empty, until the coal dug and on its way would fill it
   let coalAbout = p.coal;
-  for (const tr of p.trucks) if (tr.load === 'coal') coalAbout++;
+  for (const tr of p.trucks) if (tr.load === 'coal') coalAbout += tr.n;
   if (coalAbout >= c.coal_bunker) p.coalCall = false; else if (p.mill && coalAbout <= c.coal_bunker / 2) p.coalCall = true;
   // the mill's feed belt keeps its ore bin full from the stockyard, ahead of the train
   while (p.mill && p.stock > 0 && p.millOre < c.steel_ore_bin) { takeStock(p, c); p.millOre++; }
@@ -1064,9 +1111,11 @@ export function starterMine(p: Pit, c: PitCfg, trucks = 3): void {
  * mill and one upgrade of each stage, paid for with cash the player would not have this early.
  */
 export function showcaseMine(p: Pit, c: PitCfg, trucks = 8): void {
-  p.money += trucks * c.cost_haul_truck + c.cost_shovel + c.cost_drill_rig + c.cost_steel_mill + c.cost_crusher_upgrade + c.cost_yard_upgrade + c.cost_loadout_upgrade;
-  starterMine(p, c, trucks);
-  buyShovel(p, c); buyDrill(p, c); p.autoBlast = true; buildMill(p, c);
+  const large = Math.min(2, trucks);
+  p.money += (trucks - large) * c.cost_haul_truck + large * c.cost_big_truck + c.cost_big_shovel + c.cost_drill_rig + c.cost_steel_mill + c.cost_crusher_upgrade + c.cost_yard_upgrade + c.cost_loadout_upgrade;
+  starterMine(p, c, trucks - large);
+  for (let i = 0; i < large; i++) buyTruck(p, c, true);
+  buyShovel(p, c, true); buyDrill(p, c); p.autoBlast = true; buildMill(p, c);
   for (const s of ['crusher', 'yard', 'loadout'] as const) upgrade(p, c, s);
   let kx = 0, ky = 0, n = 0;
   for (let i = 0; i < NC; i++) if (blockKind(p, i) === 'coal') { kx += i % NX; ky += (i / NX) | 0; n++; }

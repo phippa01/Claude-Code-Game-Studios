@@ -26,6 +26,9 @@ export interface Condition {
 
 type Cared = Truck | Shovel | Drill;
 
+/** How many times a standard machine's service and repair bills a machine's are: more for a large truck or shovel. */
+export const careFactor = (c: PitCfg, m: Cared): number => ('big' in m && m.big ? c.big_care_factor : 1);
+
 /** A new machine's condition. */
 export const fresh = (): Condition => ({ wear: 0, down: 0, why: '', hours: 0 });
 
@@ -64,7 +67,7 @@ export function work(p: Pit, c: PitCfg, m: Cared, kind: Machine, dt: number, har
   const now = Math.floor(m.hours);
   if (now === was || roll(p.seed, m.id, now) >= breakdownChance(c, m.wear)) return;
   m.down = c[`repair_time_${kind}`]; m.why = 'repair'; m.note = 'Broken down: the repair crew is on its way';
-  charge(p, c[`repair_cost_${kind}`], 'repair');
+  charge(p, c[`repair_cost_${kind}`] * careFactor(c, m), 'repair');
   p.breakdowns++; p.events.push('breakdown');
 }
 
@@ -92,7 +95,7 @@ export function laidUp(c: PitCfg, m: Cared, dt: number): boolean {
 export function serviceHere(p: Pit, c: PitCfg, m: Shovel | Drill, kind: 'shovel' | 'drill'): boolean {
   if (m.down > 0 || m.wear < p.serviceAt) return false;
   m.down = c[`service_time_${kind}`]; m.why = 'service'; m.note = 'Planned service';
-  charge(p, c[`service_cost_${kind}`], 'service'); p.services++;
+  charge(p, c[`service_cost_${kind}`] * careFactor(c, m), 'service'); p.services++;
   return true;
 }
 

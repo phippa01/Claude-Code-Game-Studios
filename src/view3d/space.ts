@@ -30,7 +30,9 @@ export interface ViewFrame {
   ground: GroundCfg;
   /** Seconds a rig takes to drill a block, for its drill string. */
   drillTime: number;
+  /** Seconds a standard shovel takes to put a load on a truck, and how many times as fast a large one is: for the swing of the bucket. */
   loadTime: number;
+  bigRate: number;
   hopperSize: number;
   yardSize: number;
   trainSize: number;
