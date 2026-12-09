@@ -4,11 +4,11 @@
 // machines come from models.ts and the plant from plant.ts. Design: design/game-brief.md (3D pit).
 
 import * as THREE from 'three';
-import type { Pit, Shovel, Truck } from '../pit/sim';
+import type { Drill, Pit, Shovel, Truck } from '../pit/sim';
 import { NX, NY, blockKind, cell, inGrid } from '../pit/terrain';
 import { M, col, hash, setDark, smooth } from './kit';
 import { LAND, makeLand } from './land';
-import { makeShovel, makeTruck } from './models';
+import { DRILL_RUN, MAST, makeDrill, makeShovel, makeTruck } from './models';
 import { makePlant } from './plant';
 import { makePost } from './post';
 import type { Post } from './post';
@@ -49,7 +49,7 @@ export function createView(canvas: HTMLCanvasElement, fine = true): {
   pick(ndcX: number, ndcY: number): number;
   project(x: number, y: number, z: number): { x: number; y: number; front: boolean };
   top(p: Pit, i: number): { x: number; y: number; z: number };
-  /** Where a shovel or truck is drawn, by its id, or null when it has no model yet. */
+  /** Where a shovel, a truck or a drill rig is drawn, by its id, or null when it has no model yet. */
   where(id: number): { x: number; y: number; z: number } | null;
 } {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
@@ -163,10 +163,21 @@ export function createView(canvas: HTMLCanvasElement, fine = true): {
   const pools = new THREE.InstancedMesh(poolGeo, poolMat, POOLS);
   pools.frustumCulled = false; pools.renderOrder = 1; scene.add(pools);
 
+  // what a drill rig leaves: a pile of cuttings round each hole of the pattern
+  const HOLES = 1600, holes = new THREE.InstancedMesh(new THREE.ConeGeometry(0.24, 0.15, 7), new THREE.MeshStandardMaterial({ color: '#e2dacb', roughness: 1 }), HOLES);
+  holes.frustumCulled = false; holes.receiveShadow = true; holes.count = 0; scene.add(holes);
+  // a blast: a flash at each block, then a plume of dust that climbs, spreads and thins
+  const PLUMES = 220, PLUME_LIFE = 3.4, RIPPLE = 0.045;
+  const plumes = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.5, 1), new THREE.MeshLambertMaterial({ color: '#c9b192', transparent: true, opacity: 0.42, depthWrite: false }), PLUMES * 3);
+  const flashMat = new THREE.MeshBasicMaterial({ color: '#ffd9a0', transparent: true, opacity: 0.9, depthWrite: false, fog: false }); flashMat.color.multiplyScalar(4);
+  const flashes = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.5, 1), flashMat, PLUMES);
+  for (const m of [plumes, flashes]) { m.frustumCulled = false; m.renderOrder = 1; m.count = 0; scene.add(m); }
+  const boom = new THREE.PointLight('#ffb060', 0, 90, 1.6); scene.add(boom);
+
   const plant = makePlant(scene);
 
   // ---- machines, kept by id ----------------------------------------------------------------
-  const trucks = new Map<number, THREE.Group>(), shovels = new Map<number, THREE.Group>();
+  const trucks = new Map<number, THREE.Group>(), shovels = new Map<number, THREE.Group>(), drills = new Map<number, THREE.Group>();
   const cam: Cam = { tx: wx(34), tz: wz(24), yaw: 0.3, pitch: 0.8, dist: 150 };
   const ray = new THREE.Raycaster(), v2 = new THREE.Vector2(), v3 = new THREE.Vector3();
   /** The mine last drawn: what a click lands on. */
@@ -250,6 +261,47 @@ export function createView(canvas: HTMLCanvasElement, fine = true): {
     } else { top.rotation.y *= 0.9; boom.rotation.z = 0.75; stick.rotation.z = -1.9; }
   }
 
+  function syncDrill(p: Pit, dr: Drill, g: THREE.Group, f: ViewFrame): void {
+    place(dr, g.position); settle(p, g);
+    g.rotation.y = -turn(g, dr.ang, 0.15);
+    const mast = g.userData.mast as THREE.Group, head = g.userData.head as THREE.Group, drilling = dr.st === 'drilling';
+    mast.rotation.z += ((drilling ? 0 : 1.22) - mast.rotation.z) * 0.1; // the mast stands up to drill and lies back to travel
+    head.position.y = MAST - 1.35 - (drilling ? Math.min(1, dr.t / f.drillTime) * DRILL_RUN : 0);
+    if (drilling) (g.userData.pipe as THREE.Mesh).rotation.y = f.time * 11;
+    (g.userData.beacon as THREE.Mesh).visible = drilling && (p.t * 1.6 + dr.id * 0.37) % 1 < 0.5;
+  }
+  /** Sets out the cuttings round every drilled hole: four holes a block. */
+  function setHoles(p: Pit): void {
+    let n = 0;
+    for (let i = 0; i < p.holes.length && n + 4 <= HOLES; i++) {
+      if (!p.holes[i]) continue;
+      const cx = wx(i % NX) + CELL / 2, cz = wz((i / NX) | 0) + CELL / 2, y = p.h[i] * BENCH + 0.07;
+      for (let k = 0; k < 4; k++) holes.setMatrixAt(n++, mtx.makeTranslation(cx + (k & 1 ? 0.75 : -0.75) + (hash(i, k, 91) - 0.5) * 0.2, y, cz + (k & 2 ? 0.75 : -0.75) + (hash(i, k, 92) - 0.5) * 0.2));
+    }
+    holes.count = n; holes.instanceMatrix.needsUpdate = true;
+  }
+  /** Draws the last blast for as long as its dust hangs: the blocks go off one after another, in a ripple. */
+  function syncBlast(p: Pit): void {
+    const shot = p.shot, age = shot ? p.t - shot.t : -1;
+    if (!shot || age < 0 || age > PLUME_LIFE + PLUMES * RIPPLE) { plumes.count = 0; flashes.count = 0; boom.intensity = 0; return; }
+    let n = 0, m = 0;
+    const cells = shot.cells.length > PLUMES ? shot.cells.slice(0, PLUMES) : shot.cells;
+    cells.forEach((i, k) => {
+      const cx = wx(i % NX) + CELL / 2, cz = wz((i / NX) | 0) + CELL / 2, y = p.h[i] * BENCH, a = age - k * RIPPLE, u = a / PLUME_LIFE;
+      if (a >= 0 && a < 0.14) flashes.setMatrixAt(m++, mtx.makeScale(2.4, 1.6, 2.4).setPosition(cx, y + 0.5, cz));
+      if (u < 0 || u >= 1) return;
+      const rise = 1 - (1 - u) ** 3, thin = Math.sqrt(1 - u), wide = (1.2 + 3.6 * Math.sqrt(u)) * thin;
+      plumes.setMatrixAt(n++, mtx.makeScale(wide, (1.6 + 4.4 * rise) * thin, wide).setPosition(cx + (hash(i, 1, 93) - 0.5) * 0.8, y + 0.4 + rise * 3.2, cz + (hash(i, 2, 93) - 0.5) * 0.8));
+      plumes.setMatrixAt(n++, mtx.makeScale(wide * 1.5, (0.7 + 1.1 * rise) * thin, wide * 1.5).setPosition(cx, y + 0.3 + rise * 0.6, cz)); // the low skirt of dust rolling out
+      plumes.setMatrixAt(n++, mtx.makeScale(wide * 0.8, wide * 0.7, wide * 0.8).setPosition(cx + (hash(i, 3, 93) - 0.5) * 1.6 + u * 1.5, y + 1 + rise * 6.5, cz + (hash(i, 4, 93) - 0.5) * 1.6)); // the head of the plume, drifting off
+    });
+    plumes.count = n; flashes.count = m; plumes.instanceMatrix.needsUpdate = true; flashes.instanceMatrix.needsUpdate = true;
+    // the light of it runs along the pattern with the block going off
+    const at = cells[Math.min(cells.length - 1, Math.floor(age / RIPPLE))], since = age - (cells.length - 1) * RIPPLE;
+    boom.position.set(wx(at % NX) + CELL / 2, p.h[at] * BENCH + 3, wz((at / NX) | 0) + CELL / 2);
+    boom.intensity = since < 0 ? 260 : 260 * Math.max(0, 1 - since / 0.3);
+  }
+
   function syncFleet<T extends { id: number }>(list: T[], pool: Map<number, THREE.Group>, make: () => THREE.Group, each: (v: T, g: THREE.Group) => void): void {
     for (const [id, g] of pool) if (!list.some(v => v.id === id)) { scene.remove(g); pool.delete(id); }
     for (const v of list) {
@@ -268,10 +320,12 @@ export function createView(canvas: HTMLCanvasElement, fine = true): {
     },
     sync(p, f) {
       picked = p;
-      if (p.ver !== builtVer || f.survey !== builtSurvey) { land.rebuild(p, f.survey); plantOut(p); builtVer = p.ver; builtSurvey = f.survey; }
+      if (p.ver !== builtVer || f.survey !== builtSurvey) { land.rebuild(p, f.survey); plantOut(p); setHoles(p); builtVer = p.ver; builtSurvey = f.survey; }
       rebuildOverlay(p, f);
       syncFleet(p.trucks, trucks, makeTruck, (v, g) => syncTruck(p, v, g));
       syncFleet(p.shovels, shovels, makeShovel, (v, g) => syncShovel(p, v, g, f));
+      syncFleet(p.drills, drills, makeDrill, (v, g) => syncDrill(p, v, g, f));
+      syncBlast(p);
       if (p.t < puffT) { puffs.length = 0; puffSlot = -1; } // a new mine
       puffT = p.t;
       const slot = Math.floor(p.t / DUST_EVERY);
@@ -284,6 +338,7 @@ export function createView(canvas: HTMLCanvasElement, fine = true): {
           else if (tr.tip > 0.4 && tr.load) { const a = (g.userData.ang as number | undefined) ?? tr.ang; puff(g.position.x - Math.cos(a) * 2.4, g.position.y + 0.6, g.position.z - Math.sin(a) * 2.4, 1.7, tr.id); } // the load going over the edge
         }
         for (const sh of p.shovels) if (sh.st === 'loading' && sh.tgt >= 0 && (sh.t / f.loadTime * 3) % 1 < 0.4) puff(wx(sh.tgt % NX) + CELL / 2, p.h[sh.tgt] * BENCH + 0.3, wz((sh.tgt / NX) | 0) + CELL / 2, 1.4, 1000 + sh.id); // the bucket biting the face
+        for (const dr of p.drills) if (dr.st === 'drilling') { const g = drills.get(dr.id)!; puff(g.position.x + Math.cos(dr.ang) - Math.sin(dr.ang) * 0.3, g.position.y + 0.2, g.position.z + Math.sin(dr.ang) + Math.cos(dr.ang) * 0.3, 0.8, 2000 + dr.id); } // cuttings blown out of the hole
       }
       for (let n = 0; n < DUST; n++) {
         const pf = puffs[n], u = pf ? (p.t - pf.t) / DUST_LIFE : 1, sc = u >= 1 || u < 0 ? 0 : (0.5 + 2.1 * u) * Math.sqrt(1 - u) * (pf ? pf.big : 1);
@@ -292,12 +347,16 @@ export function createView(canvas: HTMLCanvasElement, fine = true): {
       }
       dust.instanceMatrix.needsUpdate = true;
       plant.sync(p, f);
-      const chosen = trucks.get(f.select) ?? shovels.get(f.select);
+      const chosen = trucks.get(f.select) ?? shovels.get(f.select) ?? drills.get(f.select);
       ring.visible = !!chosen;
       if (chosen) { ring.position.set(chosen.position.x, chosen.position.y + 0.12, chosen.position.z); ring.scale.setScalar((shovels.has(f.select) ? 1.25 : 1) * (1 + 0.06 * Math.sin(f.time * 6))); }
       clouds.forEach((g, k) => { g.position.x = ((g.userData.x as number) + f.time * (2 + k % 3) + 1300) % 2600 - 1300; });
       const cp = Math.cos(cam.pitch);
       camera.position.set(cam.tx + cam.dist * cp * Math.sin(cam.yaw), cam.dist * Math.sin(cam.pitch), cam.tz + cam.dist * cp * Math.cos(cam.yaw));
+      if (f.shake > 0) { // a blast shakes the camera
+        const k = f.shake * cam.dist * 0.014, n = Math.floor(f.time * 50);
+        camera.position.x += (hash(n, 1, 77) - 0.5) * k; camera.position.y += (hash(n, 2, 77) - 0.5) * k; camera.position.z += (hash(n, 3, 77) - 0.5) * k;
+      }
       camera.lookAt(cam.tx, 0, cam.tz);
       sky.set(f.hour, camera, cam.tx, cam.tz);
       setDark(sky.dark);
@@ -309,6 +368,7 @@ export function createView(canvas: HTMLCanvasElement, fine = true): {
       };
       if (sky.dark > 0.02) {
         for (const tr of p.trucks) { const g = trucks.get(tr.id); if (!g) continue; const a = (g.userData.ang as number | undefined) ?? tr.ang; pool(g.position.x + Math.cos(a) * 4.6, groundAt(p, g.position.x + Math.cos(a) * 3.4, g.position.z + Math.sin(a) * 3.4), g.position.z + Math.sin(a) * 4.6, a, 7.5, 4.6); }
+        for (const dr of p.drills) { const g = drills.get(dr.id); if (!g) continue; pool(g.position.x + Math.cos(dr.ang) * 1.6, g.position.y, g.position.z + Math.sin(dr.ang) * 1.6, dr.ang, 6, 6); }
         for (const sh of p.shovels) { const g = shovels.get(sh.id); if (!g) continue; pool(g.position.x + Math.cos(sh.ang) * 3.2, groundAt(p, g.position.x + Math.cos(sh.ang) * 3.2, g.position.z + Math.sin(sh.ang) * 3.2), g.position.z + Math.sin(sh.ang) * 3.2, sh.ang, 9, 8); }
       }
       pools.count = nPool; pools.instanceMatrix.needsUpdate = true; poolMat.opacity = 0.75 * sky.dark;
@@ -328,6 +388,6 @@ export function createView(canvas: HTMLCanvasElement, fine = true): {
       return { x: (v3.x + 1) / 2, y: (1 - v3.y) / 2, front: v3.z < 1 };
     },
     top(p, i) { return { x: wx(i % NX) + CELL / 2, y: p.h[i] * BENCH, z: wz((i / NX) | 0) + CELL / 2 }; },
-    where(id) { const g = trucks.get(id) ?? shovels.get(id); return g ? { x: g.position.x, y: g.position.y, z: g.position.z } : null; },
+    where(id) { const g = trucks.get(id) ?? shovels.get(id) ?? drills.get(id); return g ? { x: g.position.x, y: g.position.y, z: g.position.z } : null; },
   };
 }

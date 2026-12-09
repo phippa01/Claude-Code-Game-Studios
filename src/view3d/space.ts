@@ -23,6 +23,10 @@ export interface ViewFrame {
   select: number;
   /** Marked areas to light up while a machine is selected: the one it is sent to, and the one the mouse is over. */
   areas: { home: number[]; aim: number[] };
+  /** How hard the camera shakes, 0 to 1: a blast has just gone off. */
+  shake: number;
+  /** Seconds a rig takes to drill a block, for its drill string. */
+  drillTime: number;
   loadTime: number;
   hopperSize: number;
   yardSize: number;

@@ -3,7 +3,8 @@
 // to the waste dump. Crushed ore rides a conveyor to the stockyard and leaves by train, which
 // is when it is paid for; the steel mill, once built, turns ore and coal into steel that
 // leaves on the same train for far more. The crusher, the stockyard and the load-out can each
-// be upgraded. No browser in here: the 3D view (src/view3d/) only draws this state.
+// be upgraded. Below the soft top benches the rock is hard: a drill rig drills it and a blast
+// breaks it before a shovel can dig it. No browser in here: the 3D view (src/view3d/) only draws this state.
 // Design: design/game-brief.md.
 
 import {
@@ -75,6 +76,19 @@ export interface PitCfg extends GroundCfg {
   /** Seconds for one main swing of the market, and how far prices swing either side of the usual (0.3 is 30%). */
   market_period: number;
   market_swing: number;
+  /** Benches from the surface soft enough to dig as they are; below them the rock has to be drilled and blasted. */
+  free_dig_benches: number;
+  cost_drill_rig: number;
+  upkeep_drill_rig: number;
+  /** Seconds a rig takes to drill one block, and the cells a second it moves at. */
+  drill_time: number;
+  drill_speed: number;
+  /** What a blast costs: so much each time one is fired, and so much for every block in it. */
+  blast_cost_fixed: number;
+  blast_cost_block: number;
+  /** Seconds the shovels and rigs stand down after a blast, and how many drilled blocks set off an automatic one. */
+  blast_clear_time: number;
+  blast_auto_blocks: number;
 }
 
 /** The parts of the plant that can be upgraded. */
@@ -127,6 +141,23 @@ export interface Truck {
   ang: number;
 }
 
+/** A drill rig: it stands on a block of hard rock and drills it, ready for the blast. */
+export interface Drill {
+  id: number;
+  x: number; y: number;
+  s: number;
+  path: number[];
+  /** The cell it is drilling or driving to, or -1 when it has none. */
+  tgt: number;
+  /** A marked cell of the area the player sent it to, or -1 while it picks its own work. */
+  home: number;
+  st: 'idle' | 'moving' | 'drilling';
+  /** Seconds into the block being drilled, or until it looks for work again. */
+  t: number;
+  note: string;
+  ang: number;
+}
+
 /** The train: it takes steel first, then ore, up to its size. */
 export interface Train {
   st: 'away' | 'in' | 'loading' | 'out';
@@ -158,8 +189,24 @@ export interface Pit extends Ground {
   ramps: Set<number>;
   /** Goes up whenever the ground or its marks change, so the view knows to rebuild. */
   ver: number;
+  /**
+   * Hard rock: loose says whether the block on top can be dug (0 hard rock, 1 soft ground,
+   * 2 rock a blast has broken); holes is 1 where a rig has drilled the block and it waits for
+   * the blast.
+   */
+  loose: Uint8Array;
+  holes: Uint8Array;
+  /** How many blocks are drilled and waiting, how many blasts have been fired, and seconds of stand-down left after the last one. */
+  holeN: number;
+  blasts: number;
+  clear: number;
+  /** True while blasts fire by themselves once enough blocks are drilled. */
+  autoBlast: boolean;
+  /** The last blast, for the view: when it went off and the cells it broke. */
+  shot: { t: number; cells: number[] } | null;
   shovels: Shovel[];
   trucks: Truck[];
+  drills: Drill[];
   nextId: number;
   /** The ROM crusher: loads in its hopper, progress on the load being crushed, trucks at the tip. */
   hopper: number;
@@ -225,7 +272,8 @@ export function newPit(c: PitCfg, seed: number): Pit {
   return {
     ...makeGround(seed), seed, t: 0, money: c.pit_start_money, earned: 0, inc: new Array(60).fill(0), sec: 0,
     plan: new Uint8Array(NC), dump: new Uint8Array(NC), left: new Uint8Array(NC), fill: new Uint8Array(NC),
-    traffic: new Uint16Array(NC), ramps: new Set(), ver: 1, shovels: [], trucks: [], nextId: 1,
+    traffic: new Uint16Array(NC), ramps: new Set(), ver: 1, shovels: [], trucks: [], drills: [], nextId: 1,
+    loose: new Uint8Array(NC).fill(c.free_dig_benches > 0 ? 1 : 0), holes: new Uint8Array(NC), holeN: 0, blasts: 0, clear: 0, autoBlast: false, shot: null,
     hopper: 0, crush: 0, tipQueue: [], belt: [], stock: 0, lvl: { crusher: 1, yard: 1, loadout: 1 },
     hopperFe: 0, beltFe: [], stockFe: 0, shippedFe: 0, cutoff: c.grade_min, hold: false,
     mill: false, coal: 0, coalQueue: [], coalCall: false, millOre: 0, steel: 0, made: 0, millAcc: 0, millOn: false,
@@ -267,6 +315,14 @@ export function buyTruck(p: Pit, c: PitCfg): string {
   if (p.money < c.cost_haul_truck) return 'Not enough cash for a haul truck';
   p.money -= c.cost_haul_truck;
   p.trucks.push({ id: p.nextId++, x: PLANT.yard.x, y: PLANT.yard.y, s: 0, path: [], st: 'idle', load: null, fe: 0, home: -1, tgt: -1, t: 0, wait: 0, tip: 0, note: '', ang: Math.PI });
+  return '';
+}
+
+/** Buys a drill rig, delivered to the yard. Returns why not, or ''. */
+export function buyDrill(p: Pit, c: PitCfg): string {
+  if (p.money < c.cost_drill_rig) return 'Not enough cash for a drill rig';
+  p.money -= c.cost_drill_rig;
+  p.drills.push({ id: p.nextId++, x: PLANT.yard.x, y: PLANT.yard.y, s: 0, path: [], tgt: -1, home: -1, st: 'idle', t: 0, note: '', ang: Math.PI });
   return '';
 }
 
@@ -312,11 +368,35 @@ export function buildMill(p: Pit, c: PitCfg): string {
   return '';
 }
 
-/** Why this cell cannot be dug right now, or '': the wall rule, and coal the mill is not calling for. */
+/** Why this cell cannot be dug right now, or '': the wall rule, coal the mill is not calling for, and hard rock not yet blasted. */
 export function whyNotDig(p: Pit, i: number): string {
   const wall = whyNotMine(p, i);
-  if (wall || blockKind(p, i) !== 'coal') return wall;
-  return !p.mill ? 'Coal: build the steel mill to take it' : p.coalCall ? '' : 'Coal bunker full: the mill needs ore to use it';
+  if (wall) return wall;
+  if (blockKind(p, i) === 'coal') { if (!p.mill) return 'Coal: build the steel mill to take it'; if (!p.coalCall) return 'Coal bunker full: the mill needs ore to use it'; }
+  if (p.loose[i]) return '';
+  return p.holes[i] ? 'Drilled: fire the BLAST [9] to break it' : p.drills.length ? 'Hard rock: waiting for the drill rig' : 'Hard rock: buy a DRILL RIG in FLEET [6]';
+}
+
+/** True when the block on top of a cell is hard rock that no rig has drilled yet. */
+export function needsDrill(p: Pit, i: number): boolean {
+  return !p.loose[i] && !p.holes[i] && !p.solid[i] && !p.keep[i] && p.h[i] <= 0 && p.h[i] > -DEPTH;
+}
+
+/** What firing the blocks drilled so far would cost: the blast itself, and each block in it. Nothing when none is drilled. */
+export const blastCost = (p: Pit, c: PitCfg): number => (p.holeN > 0 ? c.blast_cost_fixed + p.holeN * c.blast_cost_block : 0);
+
+/**
+ * Fires every drilled block: the rock is broken and a shovel can dig it. The shovels and rigs
+ * stand down for a while after, so a few big blasts cost less time and money than many small
+ * ones. Explosives come on account: a mine short of cash can still fire. Returns why not, or ''.
+ */
+export function blast(p: Pit, c: PitCfg): string {
+  if (!p.holeN) return p.drills.length ? 'Nothing drilled yet: the drill rig is still at work' : 'Nothing to blast: buy a DRILL RIG in FLEET [6]';
+  const cost = blastCost(p, c), cells: number[] = [];
+  for (let i = 0; i < NC; i++) if (p.holes[i]) { p.holes[i] = 0; p.loose[i] = 2; cells.push(i); }
+  p.money -= cost; p.holeN = 0; p.blasts++; p.clear = c.blast_clear_time; p.shot = { t: p.t, cells }; p.ver++;
+  p.events.push('blast');
+  return '';
 }
 
 /** Marked ground in joined-up patches: each marked cell's patch number from 1, 0 where nothing is marked. A patch is one pit. */
@@ -366,16 +446,21 @@ function anchor(p: Pit, i: number): number {
 }
 
 /**
- * Sends a shovel or a haul truck (by id) to work the marked area cell i is in, or with i = -1
- * hands it back to automatic dispatch. A shovel digs there while there is anything to dig; a
- * truck is loaded by the shovels there while one is working there. With nothing to do in the
- * area, either works elsewhere until there is. Returns why not, or ''.
+ * Sends a shovel, a haul truck or a drill rig (by id) to work the marked area cell i is in, or
+ * with i = -1 hands it back to automatic dispatch. A shovel digs there while there is anything
+ * to dig; a truck is loaded by the shovels there while one is working there; a rig drills the
+ * hard rock there. With nothing to do in the area, each works elsewhere until there is.
+ * Returns why not, or ''.
  */
 export function sendTo(p: Pit, id: number, i: number): string {
-  const sh = p.shovels.find(o => o.id === id), tr = p.trucks.find(o => o.id === id);
-  if (!sh && !tr) return 'That machine has been sold';
+  const sh = p.shovels.find(o => o.id === id), tr = p.trucks.find(o => o.id === id), dr = p.drills.find(o => o.id === id);
+  if (!sh && !tr && !dr) return 'That machine has been sold';
   if (i >= 0 && !p.plan[i]) return 'Send it to ground marked to dig';
   const reg = patches(p);
+  if (dr) {
+    dr.home = i;
+    if (i >= 0 && dr.tgt >= 0 && reg[dr.tgt] !== reg[i]) { dr.tgt = -1; dr.t = 0; }
+  }
   if (sh) {
     sh.home = i;
     if (i >= 0 && sh.tgt >= 0 && reg[sh.tgt] !== reg[i]) { sh.tgt = -1; sh.stand = -1; sh.t = 0; } // leave the block it is on; stepShovel lets its trucks go
@@ -409,11 +494,19 @@ export function sellShovel(p: Pit, c: PitCfg): string {
   return '';
 }
 
+/** Sells the newest drill rig for part of its price. Returns why not, or ''. */
+export function sellDrill(p: Pit, c: PitCfg): string {
+  const dr = p.drills.pop();
+  if (!dr) return 'No drill rig to sell';
+  p.money += c.cost_drill_rig * c.sell_back;
+  return '';
+}
+
 // ---- Reading the mine ----------------------------------------------------------------------
 
-/** Running costs in $ a second: the plant, the mill, every shovel and every truck, working or not. */
+/** Running costs in $ a second: the plant, the mill, and every shovel, truck and drill rig, working or not. */
 export function upkeep(p: Pit, c: PitCfg): number {
-  return c.upkeep_plant + (p.mill ? c.upkeep_steel_mill : 0) + p.shovels.length * c.upkeep_shovel + p.trucks.length * c.upkeep_haul_truck;
+  return c.upkeep_plant + (p.mill ? c.upkeep_steel_mill : 0) + p.shovels.length * c.upkeep_shovel + p.trucks.length * c.upkeep_haul_truck + p.drills.length * c.upkeep_drill_rig;
 }
 
 /** Waste loads moved for each load of ore: the strip ratio so far. */
@@ -529,7 +622,7 @@ function pickWork(p: Pit, c: PitCfg, sh: Shovel, f: Field): { tgt: number; stand
         const nx = x + DX4[d], ny = y + DY4[d];
         if (!inGrid(nx, ny)) continue;
         const n = cell(nx, ny);
-        if (p.solid[n] || f.time[n] === Infinity || p.shovels.some(o => o !== sh && (o.stand === n || o.tgt === n))) continue;
+        if (p.solid[n] || f.time[n] === Infinity || p.shovels.some(o => o !== sh && (o.stand === n || o.tgt === n)) || p.drills.some(o => o.tgt === n)) continue;
         const t = f.time[n] + (n === here ? 0 : 0.01);
         if (ore > bo || dist < bd || h > bh || t < bt) { bo = ore; bd = dist; bh = h; bt = t; best = { tgt: i, stand: n }; }
       }
@@ -541,6 +634,11 @@ function pickWork(p: Pit, c: PitCfg, sh: Shovel, f: Field): { tgt: number; stand
 
 function stepShovel(p: Pit, c: PitCfg, sh: Shovel, dt: number): void {
   let loading = false;
+  if (p.clear > 0) { // the pit is cleared for the blast: nothing digs until the dust settles
+    sh.st = 'idle'; sh.note = 'Stood down for the blast';
+    sh.util -= sh.util * Math.min(1, dt / 30);
+    return;
+  }
   const valid = sh.tgt >= 0 && p.plan[sh.tgt] && !whyNotDig(p, sh.tgt);
   if (!valid) {
     sh.tgt = -1; sh.stand = -1; sh.st = 'idle';
@@ -553,9 +651,14 @@ function stepShovel(p: Pit, c: PitCfg, sh: Shovel, dt: number): void {
       const w = pickWork(p, c, sh, f);
       if (w) { sh.tgt = w.tgt; sh.stand = w.stand; sh.pit = w.tgt; sh.path = pathFrom(f, w.stand) ?? []; sh.s = 0; sh.t = 0; sh.note = ''; }
       else {
-        let marked = false, coal = false;
-        for (let i = 0; i < NC; i++) if (p.plan[i]) { marked = true; if (!whyNotMine(p, i) && whyNotDig(p, i)) coal = true; }
-        sh.note = coal ? (p.mill ? 'Coal bunker full: the mill needs ore to use it' : 'Coal here: build the steel mill to take it') : marked ? 'Boxed in: widen the dig area to go deeper' : 'No ground marked to dig';
+        let marked = false, coal = false, hard = '';
+        for (let i = 0; i < NC; i++) if (p.plan[i]) {
+          marked = true;
+          if (whyNotMine(p, i)) continue;
+          const why = whyNotDig(p, i);
+          if (why.startsWith('Coal')) coal = true; else if (why && (!hard || why.startsWith('Drilled'))) hard = why;
+        }
+        sh.note = hard || (coal ? (p.mill ? 'Coal bunker full: the mill needs ore to use it' : 'Coal here: build the steel mill to take it') : marked ? 'Boxed in: widen the dig area to go deeper' : 'No ground marked to dig');
       }
     }
   }
@@ -578,7 +681,11 @@ function stepShovel(p: Pit, c: PitCfg, sh: Shovel, dt: number): void {
           head.load = kind; head.fe = kind === 'ore' ? gradeAt(p, c, sh.tgt) : 0; p.moved[kind]++;
           const left = (p.left[sh.tgt] || c.block_loads) - 1;
           p.left[sh.tgt] = left;
-          if (left <= 0) { p.h[sh.tgt]--; p.ver++; if (whyNotMine(p, sh.tgt) === 'This is the bottom of the pit') p.plan[sh.tgt] = 0; }
+          if (left <= 0) { // the block is gone: the one under it may be hard rock
+            p.h[sh.tgt]--; p.ver++;
+            p.loose[sh.tgt] = -p.h[sh.tgt] < c.free_dig_benches ? 1 : 0; p.holes[sh.tgt] = 0;
+            if (whyNotMine(p, sh.tgt) === 'This is the bottom of the pit') p.plan[sh.tgt] = 0;
+          }
           sh.queue.shift();
           head.st = 'idle'; head.t = 0; head.tgt = -1; head.wait = 0;
           p.events.push('load');
@@ -587,6 +694,54 @@ function stepShovel(p: Pit, c: PitCfg, sh: Shovel, dt: number): void {
     }
   }
   sh.util += ((loading ? 1 : 0) - sh.util) * Math.min(1, dt / 30);
+}
+
+// ---- Drill rigs -----------------------------------------------------------------------------
+
+/**
+ * The next block for a rig to drill: hard rock in ground marked to dig that it can drive to.
+ * An area the player sent it to comes first, then rock a shovel could dig as soon as it is
+ * broken (no wall in the way), then the nearest, so a rig works a pattern block by block.
+ */
+function pickDrill(p: Pit, dr: Drill, f: Field): number {
+  dr.home = anchor(p, dr.home);
+  const reg = dr.home >= 0 ? patches(p) : null, sent = reg ? reg[dr.home] : 0;
+  let best = -1, bs = -1, bt = Infinity;
+  for (let i = 0; i < NC; i++) {
+    if (!p.plan[i] || !needsDrill(p, i) || f.time[i] === Infinity) continue;
+    if (p.drills.some(o => o !== dr && o.tgt === i) || p.shovels.some(o => o.stand === i)) continue;
+    const score = (sent && reg![i] === sent ? 2 : 0) + (whyNotMine(p, i) ? 0 : 1);
+    if (score > bs || (score === bs && f.time[i] < bt)) { best = i; bs = score; bt = f.time[i]; }
+  }
+  return best;
+}
+
+function stepDrill(p: Pit, c: PitCfg, dr: Drill, dt: number): void {
+  if (p.clear > 0) { dr.st = 'idle'; dr.note = 'Stood down for the blast'; return; }
+  if (dr.tgt >= 0 && !(p.plan[dr.tgt] && needsDrill(p, dr.tgt))) { dr.tgt = -1; dr.t = 0; }
+  if (dr.tgt < 0) {
+    dr.st = 'idle';
+    dr.t -= dt;
+    if (dr.t > 0) return;
+    const f = driveField(p, cell(dr.x, dr.y), false, c), i = pickDrill(p, dr, f);
+    if (i < 0) {
+      dr.t = 1; // look again in a second
+      let hard = false;
+      for (let k = 0; k < NC && !hard; k++) if (p.plan[k] && needsDrill(p, k)) hard = true;
+      dr.note = hard ? 'No way to the hard rock yet' : p.holeN ? 'Pattern drilled: fire the BLAST [9]' : 'No hard rock marked to dig';
+      return;
+    }
+    dr.tgt = i; dr.path = pathFrom(f, i) ?? []; dr.s = 0; dr.t = 0; dr.note = '';
+  }
+  if (cell(dr.x, dr.y) !== dr.tgt || dr.s !== 0) {
+    if (!dr.path.length) { dr.path = pathFrom(driveField(p, cell(dr.x, dr.y), false, c), dr.tgt) ?? []; if (!dr.path.length) { dr.tgt = -1; dr.t = 1; return; } }
+    dr.st = 'moving';
+    advance(p, dr, dt, () => 1 / c.drill_speed, false);
+  } else {
+    dr.st = 'drilling';
+    dr.t += dt;
+    if (dr.t >= c.drill_time) { p.holes[dr.tgt] = 1; p.holeN++; p.ver++; dr.tgt = -1; dr.t = 0; p.events.push('drill'); }
+  }
 }
 
 // ---- Trucks ---------------------------------------------------------------------------------
@@ -792,6 +947,14 @@ export function stepPit(p: Pit, c: PitCfg, dt: number): void {
   if (sec !== p.sec) { p.sec = sec; p.inc[sec % 60] = 0; }
   p.money -= upkeep(p, c) * dt;
   for (const sh of p.shovels) stepShovel(p, c, sh, dt);
+  for (const dr of p.drills) stepDrill(p, c, dr, dt);
+  if (p.clear > 0) p.clear = Math.max(0, p.clear - dt);
+  // on automatic, a blast fires when enough blocks are drilled; a smaller one fires when the rigs have
+  // nothing left to drill and a shovel is standing idle for want of broken rock (or there is no shovel)
+  if (p.autoBlast && p.holeN > 0 && p.clear <= 0) {
+    const drilledOut = p.drills.every(d => d.tgt < 0 && d.t > 0), starved = !p.shovels.length || p.shovels.some(o => o.tgt < 0 && o.note.startsWith('Drilled'));
+    if (p.holeN >= c.blast_auto_blocks || (drilledOut && starved)) blast(p, c);
+  }
   for (const tr of p.trucks) stepTruck(p, c, tr, dt);
   stepPlant(p, c, dt);
   if (p.banner) { p.banner.t -= dt; if (p.banner.t <= 0) p.banner = null; }
@@ -810,13 +973,13 @@ export function starterMine(p: Pit, c: PitCfg, trucks = 3): void {
 
 /**
  * A mine well under way, for the title and for pictures: the starter mine plus a second
- * shovel, more trucks, the coal seam marked, the steel mill and one upgrade of each stage,
- * paid for with cash the player would not have this early.
+ * shovel, more trucks, a drill rig with blasts on automatic, the coal seam marked, the steel
+ * mill and one upgrade of each stage, paid for with cash the player would not have this early.
  */
 export function showcaseMine(p: Pit, c: PitCfg, trucks = 8): void {
-  p.money += trucks * c.cost_haul_truck + c.cost_shovel + c.cost_steel_mill + c.cost_crusher_upgrade + c.cost_yard_upgrade + c.cost_loadout_upgrade;
+  p.money += trucks * c.cost_haul_truck + c.cost_shovel + c.cost_drill_rig + c.cost_steel_mill + c.cost_crusher_upgrade + c.cost_yard_upgrade + c.cost_loadout_upgrade;
   starterMine(p, c, trucks);
-  buyShovel(p, c); buildMill(p, c);
+  buyShovel(p, c); buyDrill(p, c); p.autoBlast = true; buildMill(p, c);
   for (const s of ['crusher', 'yard', 'loadout'] as const) upgrade(p, c, s);
   let kx = 0, ky = 0, n = 0;
   for (let i = 0; i < NC; i++) if (blockKind(p, i) === 'coal') { kx += i % NX; ky += (i / NX) | 0; n++; }

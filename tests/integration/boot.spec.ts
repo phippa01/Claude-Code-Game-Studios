@@ -2,7 +2,7 @@
 // (src/hook.ts), the keys and the mouse. npm run smoke runs only the @boot test.
 // Design: design/game-brief.md (the 3D pit: mark the ore, mark a dump, buy a shovel and two
 // trucks, ship contract 1; upgrade the plant, build the steel mill, make steel; select a
-// machine and send it to a marked area).
+// machine and send it to a marked area; buy a drill rig and fire a blast to break hard rock).
 import { expect, test, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -236,5 +236,61 @@ test('a shovel picked with Tab is sent to the marked area that is clicked, and X
   expect(afterClick.home).toBeGreaterThanOrEqual(0);
   expect(afterClick.marked).toBe(true);
   expect(afterX.home).toBe(-1);
+  expect(errors).toEqual([]);
+});
+
+test('a panel key works the moment its panel opens, before the panel has been drawn', async ({ page }) => {
+  const errors = await open(page, `manual=1&seed=${SEED}&scene=play`);
+  const held = (): Promise<boolean> => page.evaluate(() => (window.game!.state as { hold: boolean }).hold);
+
+  // Open the market and press T with no picture drawn in between.
+  await page.evaluate(() => { const g = window.game!; g.press('Digit7'); g.step(1, false); g.press('KeyT'); g.step(1, false); });
+
+  expect(await held()).toBe(true);
+  expect(errors).toEqual([]);
+});
+
+test('a drill rig bought in the fleet panel drills the hard rock, and Blast breaks it', async ({ page }) => {
+  // The fleet panel's BUY button for drill rigs, in logical pixels (third row of the panel).
+  const BUY_RIG = { x: 801, y: 507 }, ENOUGH_HOLES = 3, WAIT_STEPS = 400 * STEPS_PER_SECOND, CASH = 5_000_000;
+  const errors = await open(page, `manual=1&seed=${SEED}&demo=200`);
+  const rock = (): Promise<{ rigs: number; holes: number; blasts: number; clear: number; money: number; hard: number; broken: number }> => page.evaluate(() => {
+    const p = window.game!.state as { drills: unknown[]; holeN: number; blasts: number; clear: number; money: number; plan: Uint8Array; loose: Uint8Array; h: Int8Array };
+    let hard = 0, broken = 0;
+    for (let i = 0; i < p.plan.length; i++) { if (p.plan[i] && !p.loose[i] && p.h[i] < 0) hard++; if (p.loose[i] === 2) broken++; }
+    return { rigs: p.drills.length, holes: p.holeN, blasts: p.blasts, clear: p.clear, money: p.money, hard, broken };
+  });
+  /** Steps the mine until a count read off it reaches a number, or the wait runs out. */
+  const until = (what: 'hard' | 'holes', n: number): Promise<void> => page.evaluate(([w, need, max]) => {
+    const g = window.game!, p = g.state as { holeN: number; plan: Uint8Array; loose: Uint8Array; h: Int8Array };
+    const count = (): number => { if (w === 'holes') return p.holeN; let k = 0; for (let i = 0; i < p.plan.length; i++) if (p.plan[i] && !p.loose[i] && p.h[i] < 0) k++; return k; };
+    for (let s = 0; s < (max as number) && count() < (need as number); s++) g.step(1, false);
+  }, [what, n, WAIT_STEPS]);
+
+  // The starter mine digs down through the soft benches until hard rock shows.
+  await until('hard', ENOUGH_HOLES);
+  const stuck = await rock();
+  await key(page, 'Digit9'); // nothing is drilled: the blast is refused
+  const refused = await rock();
+
+  await page.evaluate(cash => { (window.game!.state as { money: number }).money = cash; }, CASH);
+  await key(page, 'Digit6');
+  await drag(page, BUY_RIG.x, BUY_RIG.y, BUY_RIG.x, BUY_RIG.y);
+  await key(page, 'Digit6');
+  const bought = await rock();
+  await until('holes', ENOUGH_HOLES);
+  const drilled = await rock();
+  await key(page, 'Digit9');
+  const fired = await rock();
+
+  expect(stuck.hard).toBeGreaterThanOrEqual(ENOUGH_HOLES);
+  expect([refused.blasts, refused.rigs]).toEqual([0, 0]);
+  expect(bought.rigs).toBe(1);
+  expect(drilled.holes).toBeGreaterThanOrEqual(ENOUGH_HOLES);
+  expect(fired.blasts).toBe(1);
+  expect(fired.holes).toBe(0);
+  expect(fired.broken).toBe(drilled.holes);
+  expect(fired.clear).toBeGreaterThan(0);
+  expect(drilled.money - fired.money).toBeGreaterThanOrEqual(config.blast_cost_fixed.value + drilled.holes * config.blast_cost_block.value);
   expect(errors).toEqual([]);
 });

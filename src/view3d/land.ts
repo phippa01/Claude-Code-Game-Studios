@@ -36,6 +36,8 @@ function groundColor(p: Pit, i: number, out: THREE.Color): void {
   else if (h < 0) out.copy(C.rock).lerp(C.rockDeep, Math.min(1, -h / DEPTH));
   else if (x >= PLANT.apron.x && x < PLANT.railX && y >= PLANT.apron.y && y < PLANT.apron.y + PLANT.apron.h) out.copy(C.pad);
   else out.copy(C.earth).lerp(C.earth2, smooth(x / 4.5, y / 4.5, 3));
+  if (p.loose[i] === 2) out.lerp(C.rubble, 0.4).multiplyScalar(0.9 + 0.24 * hash(x * 3 + 1, y * 3 + 2, 12)); // rock a blast has broken
+  else if (!p.loose[i] && h < 0 && h > -DEPTH) out.multiplyScalar(0.9); // fresh hard rock
   if (p.traffic[i] > 0 && !(h === 0 && p.keep[i])) out.lerp(C.road, Math.min(0.6, p.traffic[i] / 14));
 }
 /** What is marked on a cell, laid over its ground colour: the survey, the dig plan, the dump. */
@@ -148,7 +150,7 @@ export function makeLand(grain: THREE.Texture, tile: number): Land {
       builtSurvey = survey; todo.fill(0); high = 0; low = 0;
       let any = false;
       for (let i = 0; i < NC; i++) {
-        const s = (p.h[i] + 16) | (p.fill[i] > 0 ? 64 : 0) | (p.plan[i] ? 128 : 0) | (p.dump[i] ? 256 : 0) | (Math.min(15, p.traffic[i]) << 9) | (roads.up[i] << 13) | (roads.open[i] << 17);
+        const s = (p.h[i] + 16) | (p.fill[i] > 0 ? 64 : 0) | (p.plan[i] ? 128 : 0) | (p.dump[i] ? 256 : 0) | (Math.min(15, p.traffic[i]) << 9) | (roads.up[i] << 13) | (roads.open[i] << 17) | (p.loose[i] << 21);
         high = Math.max(high, p.h[i] * BENCH); low = Math.min(low, p.h[i] * BENCH);
         if (s === sig[i] && !all) continue;
         sig[i] = s; any = true;

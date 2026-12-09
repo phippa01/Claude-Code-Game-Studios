@@ -32,6 +32,13 @@ export interface PitFacts {
   coalMarked: boolean;
   /** How many times an ore load's price a steel load sells for, as text. */
   steelWorth: string;
+  /** Drill rigs owned, and blasts fired so far. */
+  drills: number;
+  blasts: number;
+  /** The bench the hard rock starts at: the first one a shovel cannot dig without a blast. */
+  hardBench: number;
+  /** Marked ground a shovel could dig now if its hard rock were broken. */
+  hardWaiting: boolean;
 }
 
 /** How many jobs the pit's guide has. */
@@ -46,7 +53,18 @@ const step = (text: string, done: boolean, tool: string | null, marks: PitMark[]
 export function pitGuide(f: PitFacts): PitGuide {
   let job: { job: number; title: string; steps: PitGuide['steps']; then: string; thenTool: string | null; why: string[] };
   const match = ['A shovel waiting for trucks, or trucks queuing at a shovel,', 'is money standing still. Hover a machine to see how busy it is.'];
-  if (f.won) {
+  if (f.hardWaiting && f.blasts === 0) {
+    // whatever the contract, the first hard rock stops the shovels: this card stays until the first blast
+    job = {
+      job: f.won ? PIT_JOBS : Math.min(PIT_JOBS, f.order + 1), title: 'HARD ROCK',
+      steps: [
+        step(`Bench ${f.hardBench} down is too hard to dig: buy a DRILL RIG in FLEET [6]`, f.drills > 0, 'fleet'),
+        step('When the rig has drilled a pattern of blocks, fire the BLAST [9]', false, 'blast', ['pit']),
+      ],
+      then: '', thenTool: null,
+      why: ['A rig drills the rock and a blast breaks it for the shovels. Every', 'blast stops the pit: a few big ones cost less than many small.'],
+    };
+  } else if (f.won) {
     job = { job: PIT_JOBS, title: 'ALL CONTRACTS FILLED', steps: [], then: 'Keep mining: every train still pays.', thenTool: null, why: match };
   } else if (f.order <= 0) {
     job = {

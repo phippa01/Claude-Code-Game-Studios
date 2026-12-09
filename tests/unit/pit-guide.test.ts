@@ -11,7 +11,7 @@ const NEED = '2,000 t', STRIP = '1.5 : 1';
 function fresh(over: Partial<PitFacts> = {}): PitFacts {
   return {
     order: 0, won: false, need: NEED, digMarked: false, dumpMarked: false, shovels: 0, trucks: 0,
-    surveySeen: false, depth: 0, shovelBusy: 0, strip: STRIP, upgrades: 0, mill: false, coalMarked: false, steelWorth: '5 times', ...over,
+    surveySeen: false, depth: 0, shovelBusy: 0, strip: STRIP, upgrades: 0, mill: false, coalMarked: false, steelWorth: '5 times', drills: 0, blasts: 0, hardBench: 3, hardWaiting: false, ...over,
   };
 }
 
@@ -61,6 +61,25 @@ describe('the pit guide', () => {
     expect(g.why.join(' ')).toContain(STRIP);
     expect(surveyed.current).toBe(2); // bench 2 reached, bench 3 still to go
     expect(surveyed.marks).toEqual(['pit']);
+  });
+
+  it('puts the hard rock first on any contract, from the rig to the first blast, then goes back to the job', () => {
+    const stuck = { order: 2, shovels: 2, hardWaiting: true };
+    const noRig = pitGuide(fresh(stuck));
+    const rig = pitGuide(fresh({ ...stuck, drills: 1 }));
+    const fired = pitGuide(fresh({ ...stuck, drills: 1, blasts: 1 }));
+
+    expect([noRig.title, noRig.job, noRig.current, noRig.tool]).toEqual(['HARD ROCK', 3, 0, 'fleet']);
+    expect(noRig.steps[0].text).toContain('Bench 3');
+    expect([rig.current, rig.tool]).toEqual([1, 'blast']);
+    expect(rig.marks).toEqual(['pit']);
+    expect(fired.title).toBe('MATCH THE FLEET');
+  });
+
+  it('leaves the job card alone while no hard rock is holding a shovel up', () => {
+    const g = pitGuide(fresh({ order: 1, hardWaiting: false }));
+
+    expect(g.title).toBe('GO DEEPER');
   });
 
   it('asks for a matched fleet on contract 3, until a shovel is busy three quarters of the time', () => {

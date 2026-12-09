@@ -6,7 +6,7 @@ Chromium with software WebGL, 1280×720, `?demo=` showcase mine.
 | File | What it shows |
 |---|---|
 | `01-market-panel.jpg` | MARKET panel [7]: ore and steel prices with a trend arrow and a price history line, the grade rule, the HOLD SALES button and the cut-off grade setting. |
-| `02-market-sales-held-cutoff-raised.jpg` | The same panel after pressing T (hold sales) and `]` three times (cut-off raised): the toolbar reads ORE SALES HELD. |
+| `02-market-sales-held-cutoff-raised.jpg` | The same panel after pressing T (hold sales) and `]` three times (cut-off raised): the toolbar reads SALES HELD. (Retaken 2026-12-09: the first capture missed the key presses; see drill-and-blast/README.md.) |
 | `03-fleet-panel.jpg` | FLEET panel [6]: shovels and trucks owned, running cost, buy and sell buttons, and the reason a shovel is waiting. |
 | `04-pit-grade-tooltip.jpg` | The pit from above with the pointer on an ore block: the tooltip reads the grade ("IRON ORE at 60.4% Fe"); richer ore is drawn a stronger purple. |
 

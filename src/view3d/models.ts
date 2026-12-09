@@ -1,4 +1,4 @@
-// The machines: a haul truck, a mining shovel and the train, built from the kit's solid
+// The machines: a haul truck, a mining shovel, a drill rig and the train, built from the kit's solid
 // shapes. Each faces +x (the train: +z) and keeps its moving parts in userData for the view
 // to pose. three.js r186.
 
@@ -53,6 +53,43 @@ export function makeShovel(): THREE.Group {
   boom.add(box(2.9, 0.36, 0.42, M.yellow, 1.45, 0, 0), box(1.5, 0.14, 0.14, M.frame, 0.9, 0.32, 0.3), box(1.5, 0.14, 0.14, M.frame, 0.9, 0.32, -0.3));
   const stick = new THREE.Group(); stick.position.set(2.9, 0, 0); stick.rotation.z = -1.9; boom.add(stick); g.userData.stick = stick;
   stick.add(box(1.8, 0.28, 0.34, M.yellowDark, 0.9, 0, 0), box(0.8, 0.75, 0.95, M.steel, 1.95, -0.12, 0), box(0.12, 0.2, 0.95, M.frame, 2.4, -0.42, 0));
+  return g;
+}
+
+/** How tall a drill rig's mast is, how high its hinge stands, and how far the drill head runs down it. */
+export const MAST = 4.6, MAST_HINGE = 1.3, DRILL_RUN = 2.4;
+
+/**
+ * A blast-hole drill rig: two tracks, an engine house and a cab, and a lattice mast at the
+ * front that lies back to travel and stands up to drill. userData: mast (tilts), head (runs
+ * down the mast as the hole deepens), pipe (spins), beacon.
+ */
+export function makeDrill(): THREE.Group {
+  const g = new THREE.Group();
+  for (const z of [0.75, -0.75]) {
+    g.add(box(2.4, 0.42, 0.46, M.steel, 0, 0.26, z), drum(0.26, 0.48, M.dark, 1.2, 0.26, z, 10), drum(0.26, 0.48, M.dark, -1.2, 0.26, z, 10));
+    for (const x of [-0.7, -0.23, 0.23, 0.7]) g.add(drum(0.12, 0.5, M.frame, x, 0.11, z, 8));
+  }
+  g.add(box(2.3, 0.22, 1.35, M.steel, 0, 0.58, 0));
+  // the engine and compressor house at the back, its exhaust, and the cab beside the mast
+  g.add(box(1.5, 0.85, 1.25, M.yellow, -0.5, 1.1, 0), box(0.5, 0.7, 1.25, M.yellowDark, -1.35, 1.02, 0), box(1.3, 0.06, 1.1, M.yellowDark, -0.5, 1.56, 0), cyl(0.06, 0.06, 0.5, M.dark, -1.05, 1.8, 0.4, 8));
+  g.add(box(0.62, 0.82, 0.6, M.white, 0.6, 1.1, -0.42), box(0.64, 0.36, 0.62, M.glass, 0.62, 1.24, -0.42));
+  g.add(box(0.05, 0.1, 0.16, M.lamp, 0.93, 0.95, -0.42));
+  const beacon = blob(0.08, M.beacon, 0.6, 1.6, -0.42); g.add(beacon); g.userData.beacon = beacon;
+  for (const [x, z] of [[1.1, 0.62], [1.1, -0.62], [-1.25, 0.62], [-1.25, -0.62]]) g.add(cyl(0.07, 0.07, 0.5, M.frame, x, 0.45, z, 8)); // levelling jacks
+  // the mast's A-frame, and the mast hinged on it
+  g.add(box(0.5, MAST_HINGE - 0.6, 0.12, M.yellowDark, 1.0, (MAST_HINGE + 0.6) / 2, 0.62), box(0.5, MAST_HINGE - 0.6, 0.12, M.yellowDark, 1.0, (MAST_HINGE + 0.6) / 2, -0.02));
+  const mast = new THREE.Group(); mast.position.set(1.0, MAST_HINGE, 0.3); g.add(mast); g.userData.mast = mast;
+  const foot = -0.95, mid = MAST / 2 + foot;
+  for (const [x, z] of [[0.17, 0.17], [0.17, -0.17], [-0.17, 0.17], [-0.17, -0.17]]) mast.add(box(0.07, MAST, 0.07, M.yellow, x, mid, z));
+  for (let k = 0; k < 7; k++) {
+    const y = foot + 0.3 + k * 0.7;
+    mast.add(box(0.4, 0.05, 0.05, M.yellowDark, 0, y, 0.17), box(0.4, 0.05, 0.05, M.yellowDark, 0, y, -0.17), box(0.05, 0.05, 0.4, M.yellowDark, 0.17, y, 0), box(0.05, 0.05, 0.4, M.yellowDark, -0.17, y, 0));
+  }
+  mast.add(box(0.5, 0.12, 0.5, M.yellowDark, 0, MAST + foot, 0));
+  const head = new THREE.Group(); head.position.y = MAST + foot - 0.4; mast.add(head); g.userData.head = head;
+  const pipe = cyl(0.07, 0.07, MAST - 0.9, M.frame, 0, -(MAST - 0.9) / 2, 0, 8);
+  head.add(box(0.26, 0.4, 0.26, M.dark, 0, 0, 0), pipe); g.userData.pipe = pipe;
   return g;
 }
 
