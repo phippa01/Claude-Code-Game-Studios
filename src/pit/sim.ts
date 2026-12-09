@@ -7,7 +7,7 @@
 // Design: design/game-brief.md.
 
 import {
-  COAL, DX4, DY4, NC, NX, ORE, PLANT, blockKind, canDrive, cell, driveField, inGrid, makeGround, moveTime, pathFrom,
+  COAL, DEPTH, DX4, DY4, NC, NX, ORE, PLANT, blockKind, canDrive, cell, driveField, inGrid, makeGround, makeRng, moveTime, pathFrom,
   oreBelow, whyNotDump, whyNotMine,
 } from './terrain';
 import type { Field, Ground, GroundCfg, Kind } from './terrain';
@@ -65,6 +65,16 @@ export interface PitCfg extends GroundCfg {
   coal_bunker: number;
   /** Loads of crushed ore the mill's own feed bin holds, drawn from the stockyard ahead of the train. */
   steel_ore_bin: number;
+  /** The poorest and the richest iron ore in the ground, in % iron (Fe). */
+  grade_min: number;
+  grade_max: number;
+  /** The grade the ore price is quoted at, and how much of the price each % above it adds and each % below it takes off. */
+  grade_benchmark: number;
+  grade_premium: number;
+  grade_penalty: number;
+  /** Seconds for one main swing of the market, and how far prices swing either side of the usual (0.3 is 30%). */
+  market_period: number;
+  market_swing: number;
 }
 
 /** The parts of the plant that can be upgraded. */
@@ -102,6 +112,8 @@ export interface Truck {
   path: number[];
   st: 'idle' | 'toShovel' | 'atShovel' | 'toCrusher' | 'atCrusher' | 'toMill' | 'atMill' | 'toDump' | 'atDump';
   load: Kind | null;
+  /** The grade of the ore it carries, in % Fe; 0 for anything else. */
+  fe: number;
   /** A marked cell of the area the player sent it to, or -1 while it goes wherever it is loaded soonest. */
   home: number;
   /** The shovel's id, or the dump cell, it is heading for; -1 for none. */
@@ -157,6 +169,19 @@ export interface Pit extends Ground {
   belt: number[];
   /** Loads in the stockyard. */
   stock: number;
+  /**
+   * Grade is carried as iron units (loads times % Fe) wherever ore is mixed: in the hopper, on
+   * each load of the conveyor and in the stockyard. A pile's grade is its units over its loads.
+   */
+  hopperFe: number;
+  beltFe: number[];
+  stockFe: number;
+  /** Iron units shipped as ore, for the average grade sold. */
+  shippedFe: number;
+  /** The cut-off grade in % Fe: ore poorer than this is hauled to the dump as waste. */
+  cutoff: number;
+  /** True while the player holds ore back from the train, waiting for a better price. */
+  hold: boolean;
   /** The level of each part of the plant that can be upgraded, from 1. */
   lvl: Record<Stage, number>;
   /** The steel mill: built or not, coal in its bunker, trucks at its tip, steel made and waiting, and whether it ran this step. */
@@ -202,6 +227,7 @@ export function newPit(c: PitCfg, seed: number): Pit {
     plan: new Uint8Array(NC), dump: new Uint8Array(NC), left: new Uint8Array(NC), fill: new Uint8Array(NC),
     traffic: new Uint16Array(NC), ramps: new Set(), ver: 1, shovels: [], trucks: [], nextId: 1,
     hopper: 0, crush: 0, tipQueue: [], belt: [], stock: 0, lvl: { crusher: 1, yard: 1, loadout: 1 },
+    hopperFe: 0, beltFe: [], stockFe: 0, shippedFe: 0, cutoff: c.grade_min, hold: false,
     mill: false, coal: 0, coalQueue: [], coalCall: false, millOre: 0, steel: 0, made: 0, millAcc: 0, millOn: false,
     train: { st: 'away', t: 0, load: 0, steel: 0, acc: 0, wait: 0 },
     moved: { ore: 0, coal: 0, waste: 0 }, shipped: 0, steelShipped: 0, order: 0, prog: 0, won: false, banner: null, events: [],
@@ -240,7 +266,7 @@ export function buyShovel(p: Pit, c: PitCfg): string {
 export function buyTruck(p: Pit, c: PitCfg): string {
   if (p.money < c.cost_haul_truck) return 'Not enough cash for a haul truck';
   p.money -= c.cost_haul_truck;
-  p.trucks.push({ id: p.nextId++, x: PLANT.yard.x, y: PLANT.yard.y, s: 0, path: [], st: 'idle', load: null, home: -1, tgt: -1, t: 0, wait: 0, tip: 0, note: '', ang: Math.PI });
+  p.trucks.push({ id: p.nextId++, x: PLANT.yard.x, y: PLANT.yard.y, s: 0, path: [], st: 'idle', load: null, fe: 0, home: -1, tgt: -1, t: 0, wait: 0, tip: 0, note: '', ang: Math.PI });
   return '';
 }
 
@@ -395,8 +421,60 @@ export function stripRatio(p: Pit): number {
   return p.moved.ore > 0 ? p.moved.waste / p.moved.ore : 0;
 }
 
-/** Dollars for one load of ore, or of steel, on the train. */
+/** Dollars for one load of ore (at the benchmark grade) or of steel on the train, at the usual price. */
 export const loadValue = (c: PitCfg, kind: 'ore' | 'steel' = 'ore'): number => c.truck_payload_t * (kind === 'steel' ? c.price_steel_t : c.price_ore_t);
+
+// ---- Grade, and what the market pays --------------------------------------------------------
+
+/** The grade of the next block to come out of a cell, in % Fe; 0 when it is not iron ore. */
+export function gradeAt(p: Pit, c: PitCfg, i: number): number {
+  if (blockKind(p, i) !== 'ore') return 0;
+  return Math.round((c.grade_min + p.rich[i * DEPTH - p.h[i]] / 255 * (c.grade_max - c.grade_min)) * 10) / 10;
+}
+
+/** What the next block from a cell is hauled as: ore poorer than the cut-off goes to the dump as waste. */
+export function digKind(p: Pit, c: PitCfg, i: number): Kind {
+  const k = blockKind(p, i);
+  return k === 'ore' && gradeAt(p, c, i) < p.cutoff ? 'waste' : k;
+}
+
+/**
+ * How a grade changes the price of ore: 1 at the benchmark, more above it and less below. Each
+ * % short costs more than each % over earns, which is why blending poor ore with rich pays.
+ */
+export function gradeFactor(c: PitCfg, fe: number): number {
+  const d = fe - c.grade_benchmark;
+  return Math.max(0.2, 1 + d * (d >= 0 ? c.grade_premium : c.grade_penalty));
+}
+
+/**
+ * Where the market stands at a time: 1 is the usual price. Three waves of different lengths,
+ * set off by the seed, so the same mine sees the same market; the swing grows in over the
+ * first half period, so a new mine starts at the usual price.
+ */
+export function marketFactor(seed: number, t: number, c: PitCfg, kind: 'ore' | 'steel'): number {
+  const r = makeRng(seed * 7 + (kind === 'ore' ? 11 : 23)), a = r(), b = r(), d = r(), P = c.market_period * (kind === 'ore' ? 1 : 1.3), TAU = Math.PI * 2;
+  const wave = 0.6 * Math.sin(TAU * (t / P + a)) + 0.28 * Math.sin(TAU * (t / (P * 0.41) + b)) + 0.12 * Math.sin(TAU * (t / (P * 0.13) + d));
+  return Math.max(0.3, 1 + c.market_swing * Math.min(1, Math.max(0, t) / (P / 2)) * wave);
+}
+
+/** Today's price in $ a tonne: ore at the benchmark grade, or steel. */
+export const priceNow = (p: Pit, c: PitCfg, kind: 'ore' | 'steel'): number => (kind === 'steel' ? c.price_steel_t : c.price_ore_t) * marketFactor(p.seed, p.t, c, kind);
+
+/** The grade of the ore in the stockyard, in % Fe (the benchmark when it is empty). */
+export const yardGrade = (p: Pit, c: PitCfg): number => (p.stock > 0 && p.stockFe > 0 ? p.stockFe / p.stock : c.grade_benchmark);
+
+/** Sets the cut-off grade, kept between the poorest and the richest ore. */
+export function setCutoff(p: Pit, c: PitCfg, fe: number): void {
+  p.cutoff = Math.max(c.grade_min, Math.min(c.grade_max, Math.round(fe)));
+}
+
+/** Takes one load out of the stockyard and returns its grade: the pile is blended, so every load leaves at the pile's grade. */
+function takeStock(p: Pit, c: PitCfg): number {
+  const fe = yardGrade(p, c);
+  p.stock--; p.stockFe = p.stock > 0 ? Math.max(0, p.stockFe - fe) : 0;
+  return fe;
+}
 
 // ---- Moving ---------------------------------------------------------------------------------
 
@@ -430,11 +508,11 @@ function advance(p: Pit, v: { x: number; y: number; s: number; path: number[]; a
  * uncovers it soonest, and digging it rings it with benches. Then the highest bench, then the
  * nearest.
  */
-function pickWork(p: Pit, sh: Shovel, f: Field): { tgt: number; stand: number } | null {
+function pickWork(p: Pit, c: PitCfg, sh: Shovel, f: Field): { tgt: number; stand: number } | null {
   sh.home = anchor(p, sh.home);
   const reg = patches(p), sent = sh.home >= 0 ? reg[sh.home] : 0, home = sh.pit >= 0 ? reg[sh.pit] : 0, taken = new Set<number>();
   for (const o of p.shovels) if (o !== sh && o.pit >= 0 && reg[o.pit]) taken.add(reg[o.pit]);
-  const pays = (i: number): boolean => { const k = blockKind(p, i); return k === 'ore' || (k === 'coal' && p.mill); };
+  const pays = (i: number): boolean => { const k = digKind(p, c, i); return k === 'ore' || (k === 'coal' && p.mill); };
   const blocked: number[] = [];
   for (let i = 0; i < NC; i++) if (p.plan[i] && pays(i) && whyNotMine(p, i)) blocked.push(i);
   const here = cell(sh.x, sh.y);
@@ -472,7 +550,7 @@ function stepShovel(p: Pit, c: PitCfg, sh: Shovel, dt: number): void {
     if (sh.t <= 0) {
       sh.t = 0.5;
       const f = driveField(p, cell(sh.x, sh.y), false, c);
-      const w = pickWork(p, sh, f);
+      const w = pickWork(p, c, sh, f);
       if (w) { sh.tgt = w.tgt; sh.stand = w.stand; sh.pit = w.tgt; sh.path = pathFrom(f, w.stand) ?? []; sh.s = 0; sh.t = 0; sh.note = ''; }
       else {
         let marked = false, coal = false;
@@ -496,8 +574,8 @@ function stepShovel(p: Pit, c: PitCfg, sh: Shovel, dt: number): void {
         sh.t += dt;
         if (sh.t >= c.shovel_load_time) {
           sh.t = 0;
-          const kind = blockKind(p, sh.tgt);
-          head.load = kind; p.moved[kind]++;
+          const kind = digKind(p, c, sh.tgt);
+          head.load = kind; head.fe = kind === 'ore' ? gradeAt(p, c, sh.tgt) : 0; p.moved[kind]++;
           const left = (p.left[sh.tgt] || c.block_loads) - 1;
           p.left[sh.tgt] = left;
           if (left <= 0) { p.h[sh.tgt]--; p.ver++; if (whyNotMine(p, sh.tgt) === 'This is the bottom of the pit') p.plan[sh.tgt] = 0; }
@@ -616,7 +694,7 @@ function stepTruck(p: Pit, c: PitCfg, tr: Truck, dt: number): void {
       tr.ang = Math.atan2(PLANT.crusher.y + 1 - tr.y - 0.5, PLANT.crusher.x - tr.x) + Math.PI; // back up to the hopper
       if (p.hopper < hopperSize(p, c)) {
         tipping = true; tr.t += dt;
-        if (tr.t >= c.haul_dump_time) { p.hopper++; tr.load = null; p.tipQueue.shift(); tr.st = 'idle'; tr.t = 0; p.events.push('tip'); }
+        if (tr.t >= c.haul_dump_time) { p.hopper++; p.hopperFe += tr.fe || c.grade_benchmark; tr.load = null; tr.fe = 0; p.tipQueue.shift(); tr.st = 'idle'; tr.t = 0; p.events.push('tip'); }
       } else tr.wait += dt;
       break;
     case 'toMill':
@@ -650,10 +728,10 @@ function stepTruck(p: Pit, c: PitCfg, tr: Truck, dt: number): void {
 
 // ---- The plant, the train, the money --------------------------------------------------------
 
-function sellLoad(p: Pit, c: PitCfg, kind: 'ore' | 'steel'): void {
-  const v = loadValue(c, kind);
+function sellLoad(p: Pit, c: PitCfg, kind: 'ore' | 'steel', fe = 0): void {
+  const v = c.truck_payload_t * priceNow(p, c, kind) * (kind === 'ore' ? gradeFactor(c, fe) : 1);
   p.money += v; p.earned += v; p.inc[p.sec % 60] += v;
-  if (kind === 'steel') p.steelShipped++; else p.shipped++;
+  if (kind === 'steel') p.steelShipped++; else { p.shipped++; p.shippedFe += fe; }
   p.events.push('cash');
   const ord = CONTRACTS[p.order];
   // on an ore contract, steel counts as the ore that went into it: the mill must not stall the contract
@@ -672,16 +750,19 @@ function stepPlant(p: Pit, c: PitCfg, dt: number): void {
   // the ROM crusher feeds the conveyor while the stockyard has room for what is on its way
   if (p.hopper > 0 && p.stock + p.belt.length < yardSize(p, c)) {
     p.crush += crusherRate(p, c) * dt;
-    if (p.crush >= 1) { p.crush -= 1; p.hopper--; p.belt.push(0); }
+    if (p.crush >= 1) { // the hopper mixes what is tipped into it
+      const fe = p.hopperFe > 0 ? p.hopperFe / p.hopper : c.grade_benchmark;
+      p.crush -= 1; p.hopper--; p.hopperFe = p.hopper > 0 ? Math.max(0, p.hopperFe - fe) : 0; p.belt.push(0); p.beltFe.push(fe);
+    }
   }
   for (let k = 0; k < p.belt.length; k++) p.belt[k] += dt;
-  while (p.belt.length && p.belt[0] >= c.conveyor_time) { p.belt.shift(); p.stock++; }
+  while (p.belt.length && p.belt[0] >= c.conveyor_time) { p.belt.shift(); p.stockFe += p.beltFe.shift() ?? c.grade_benchmark; p.stock++; }
   // the mill calls for coal when its bunker is half empty, until the coal dug and on its way would fill it
   let coalAbout = p.coal;
   for (const tr of p.trucks) if (tr.load === 'coal') coalAbout++;
   if (coalAbout >= c.coal_bunker) p.coalCall = false; else if (p.mill && coalAbout <= c.coal_bunker / 2) p.coalCall = true;
   // the mill's feed belt keeps its ore bin full from the stockyard, ahead of the train
-  while (p.mill && p.stock > 0 && p.millOre < c.steel_ore_bin) { p.stock--; p.millOre++; }
+  while (p.mill && p.stock > 0 && p.millOre < c.steel_ore_bin) { takeStock(p, c); p.millOre++; }
   p.millOn = p.mill && p.millOre >= c.steel_ore_loads && p.coal >= c.steel_coal_loads && p.steel < c.steel_yard_capacity;
   if (p.millOn) {
     p.millAcc += c.steel_rate * dt;
@@ -692,11 +773,12 @@ function stepPlant(p: Pit, c: PitCfg, dt: number): void {
   if (tn.st === 'away' && tn.t >= c.train_interval) { tn.st = 'in'; tn.t = 0; }
   else if (tn.st === 'in' && tn.t >= c.train_travel) { tn.st = 'loading'; tn.t = 0; tn.load = 0; tn.steel = 0; tn.acc = 0; tn.wait = 0; }
   else if (tn.st === 'loading') {
-    if ((p.stock > 0 || p.steel > 0) && tn.load < size) {
+    const ore = (): boolean => p.stock > 0 && !p.hold; // ore held back stays in the yard
+    if ((ore() || p.steel > 0) && tn.load < size) {
       tn.wait = 0; tn.acc += loadRate(p, c) * dt;
-      while (tn.acc >= 1 && (p.stock > 0 || p.steel > 0) && tn.load < size) {
+      while (tn.acc >= 1 && (ore() || p.steel > 0) && tn.load < size) {
         tn.acc -= 1; tn.load++;
-        if (p.steel > 0) { p.steel--; tn.steel++; sellLoad(p, c, 'steel'); } else { p.stock--; sellLoad(p, c, 'ore'); }
+        if (p.steel > 0) { p.steel--; tn.steel++; sellLoad(p, c, 'steel'); } else sellLoad(p, c, 'ore', takeStock(p, c));
       }
     } else tn.wait += dt;
     if (tn.load >= size || tn.wait >= c.train_wait) { tn.st = 'out'; tn.t = 0; }

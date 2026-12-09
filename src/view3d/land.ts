@@ -14,7 +14,7 @@ import { BENCH, CELL, wx, wz } from './space';
 
 /** The ground's colours. */
 export const LAND = {
-  earth: col('#b0603f'), earth2: col('#9a5236'), rock: col('#a8826a'), rockDeep: col('#857870'), ore: col('#5e5478'), oreHi: col('#8272a0'), coal: col('#363940'), coalHi: col('#5a606e'),
+  earth: col('#b0603f'), earth2: col('#9a5236'), rock: col('#a8826a'), rockDeep: col('#857870'), ore: col('#5e5478'), oreLo: col('#7d6f7c'), oreHi: col('#6a4fc4'), coal: col('#363940'), coalHi: col('#5a606e'),
   rubble: col('#a89480'), road: col('#7a6657'), pad: col('#8f877c'), plan: col('#f2c21b'), dump: col('#9fd0f0'), survey: col('#ff4fa0'), surveyCoal: col('#22d3c5'),
 };
 const C = LAND;
@@ -31,7 +31,7 @@ const byte = (v: number): number => Math.round(255 * (v <= 0.0031308 ? Math.max(
 function groundColor(p: Pit, i: number, out: THREE.Color): void {
   const x = i % NX, y = (i / NX) | 0, h = p.h[i], kind = blockKind(p, i);
   if (h > 0 || p.fill[i] > 0) out.copy(C.rubble);
-  else if (kind === 'ore') out.copy(C.ore).lerp(C.oreHi, smooth(x / 1.7, y / 1.7, 7));
+  else if (kind === 'ore') out.copy(C.oreLo).lerp(C.oreHi, p.rich[i * DEPTH - h] / 255).multiplyScalar(0.94 + 0.12 * smooth(x / 1.7, y / 1.7, 7)); // the richer the ore, the deeper its colour
   else if (kind === 'coal') out.copy(C.coal).lerp(C.coalHi, smooth(x / 1.3, y / 1.3, 8));
   else if (h < 0) out.copy(C.rock).lerp(C.rockDeep, Math.min(1, -h / DEPTH));
   else if (x >= PLANT.apron.x && x < PLANT.railX && y >= PLANT.apron.y && y < PLANT.apron.y + PLANT.apron.h) out.copy(C.pad);
@@ -114,7 +114,7 @@ export function makeLand(grain: THREE.Texture, tile: number): Land {
       const fx = X / CELL + NX / 2, fy = Z / CELL + NY / 2;
       if (found.part === BATTER) { // the wall shows what it was cut through, bench by bench
         const L = Math.max(p.h[here], Math.min(p.h[own] - 1, Math.floor(height / BENCH))), block = L >= 0 ? -1 : p.ore[own * DEPTH - L - 1];
-        if (L >= 0) c.copy(C.rubble).multiplyScalar(0.94); else if (block === ORE) c.copy(C.ore).multiplyScalar(0.95); else if (block === COAL) c.copy(C.coal).multiplyScalar(1.2); else c.copy(C.rock).lerp(C.rockDeep, Math.min(1, (-L - 1) / DEPTH)).multiplyScalar(0.9);
+        if (L >= 0) c.copy(C.rubble).multiplyScalar(0.94); else if (block === ORE) c.copy(C.oreLo).lerp(C.oreHi, p.rich[own * DEPTH - L - 1] / 255).multiplyScalar(0.9); else if (block === COAL) c.copy(C.coal).multiplyScalar(1.2); else c.copy(C.rock).lerp(C.rockDeep, Math.min(1, (-L - 1) / DEPTH)).multiplyScalar(0.9);
         c.multiplyScalar(0.9 + 0.12 * hash(L, 3, 9) + 0.05 * smooth(fx * 1.5, fy * 1.5, 10));
       } else {
         blend(p, fx, fy, own, c);

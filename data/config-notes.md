@@ -88,3 +88,6 @@ Running costs ($ per second, charged whether busy or idle: an idle machine bleed
 - `coal_bunker`: loads of coal the mill's bunker holds
 - `steel_ore_bin`: loads of crushed ore the mill's feed bin holds; it fills from the stockyard before the train loads
 - `day_seconds`: seconds of mine time for one whole day and night; `day_share`: the part of that which is daylight (06:00 to 18:00), so the night passes quicker; `day_start_hour`: the hour a new mine starts at
+- `grade_min`, `grade_max`: the poorest and the richest iron ore in the ground, in % iron (Fe); deeper blocks are richer
+- `grade_benchmark`: the grade the ore price is quoted at (62% Fe is the trade's usual benchmark); `grade_premium`, `grade_penalty`: the share of the price each % above it adds and each % below takes off. The penalty is steeper than the premium, as in the real trade, which is what makes blending pay
+- `market_period`: seconds for one main swing of the ore market (steel's is 1.3 times as long); `market_swing`: how far prices move either side of the usual price (0.3 is 30%)

@@ -24,7 +24,7 @@ the hour held with `?hour=`.
 | `04-sunrise-long-shadows.jpg` | 06:36 looking east into the sun: long shadows, mesas in the haze |
 | `05-dusk-lamps-coming-on.jpg` | 18:09: the flood lamps and headlights come on |
 | `06-night-flood-lamps-and-headlights.jpg` | 23:00: moonlight, the plant under lamps, headlight pools, the furnace glow |
-| `07-fast-graphics-setting.jpg` | The same morning with `?gfx=low` (or the L key): no finishing passes |
+| `07-fast-graphics-setting.jpg` | The same morning with `?gfx=low` (or the 0 key): no finishing passes |
 
 ## What was checked by looking
 
@@ -37,6 +37,6 @@ the hour held with `?hour=`.
 ## Known rough edges
 
 - Checked only in software rendering: speed and exact look on a real graphics card are not
-  measured. A machine that cannot keep up drops to the fast setting by itself (L changes it).
+  measured. A machine that cannot keep up drops to the fast setting by itself (0 changes it).
 - Headlights are pools of light on the ground, not real beams: they do not light walls.
 - The hour runs with the mine's clock, so fast-forward makes the day pass faster.

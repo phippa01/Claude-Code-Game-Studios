@@ -79,7 +79,7 @@ export function pitGuide(f: PitFacts): PitGuide {
         step('Add HAUL TRUCKS [5] until a shovel is busy 3/4 of the time', f.shovelBusy >= 0.75, 'truck'),
         step('Open PLANT [8] and upgrade the stage that holds the mine back', f.upgrades > 0, 'plant', ['plant']),
       ],
-      then: `Ship ${f.need} of ore. Sell trucks [6] if they queue.`, thenTool: null,
+      then: `Ship ${f.need} of ore. Sell trucks in FLEET [6] if they queue.`, thenTool: null,
       why: ['A mine moves only as fast as its slowest stage: the shovels,', 'the trucks, the crusher, the stockyard or the train.'],
     };
   } else {

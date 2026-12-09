@@ -54,6 +54,8 @@ export interface Ground {
   h: Int8Array;
   /** The block model: what the block at [cell * DEPTH + depth] holds (WASTE, ORE or COAL). */
   ore: Uint8Array;
+  /** How rich each block of the model is, 0 to 255: an ore block's grade lies that far between the poorest and the richest ore. */
+  rich: Uint8Array;
   /** Buildings and track: nothing drives, digs or dumps here. */
   solid: Uint8Array;
   /** Ground kept as it is (the plant's apron, the map's edge): driven on, never dug or dumped on. */
@@ -97,9 +99,26 @@ export function makeOre(seed: number): Uint8Array {
   return ore;
 }
 
+/**
+ * How rich every block is. Richness drifts across the map in slow patches and climbs with
+ * depth, so the best ore is deepest, under the most waste. The same seed gives the same ground.
+ */
+export function makeRich(seed: number): Uint8Array {
+  const rng = makeRng(seed ^ 0x51f15e), rich = new Uint8Array(NC * DEPTH), GRID = 5, gw = Math.ceil(NX / GRID) + 2, gh = Math.ceil(NY / GRID) + 2;
+  for (let d = 0; d < DEPTH; d++) {
+    const lattice = Array.from({ length: gw * gh }, () => rng());
+    for (let y = 0; y < NY; y++) for (let x = 0; x < NX; x++) {
+      const fx = x / GRID, fy = y / GRID, ix = Math.floor(fx), iy = Math.floor(fy), u = fx - ix, v = fy - iy, at = (a: number, b: number): number => lattice[(iy + b) * gw + ix + a];
+      const patch = at(0, 0) * (1 - u) * (1 - v) + at(1, 0) * u * (1 - v) + at(0, 1) * (1 - u) * v + at(1, 1) * u * v;
+      rich[cell(x, y) * DEPTH + d] = Math.round(255 * Math.max(0, Math.min(1, 0.08 + 0.11 * d + 0.62 * patch + (rng() - 0.5) * 0.12)));
+    }
+  }
+  return rich;
+}
+
 /** Fresh ground for a seed: flat, with the plant's footprint and apron marked. */
 export function makeGround(seed: number): Ground {
-  const g: Ground = { h: new Int8Array(NC), ore: makeOre(seed), solid: new Uint8Array(NC), keep: new Uint8Array(NC) };
+  const g: Ground = { h: new Int8Array(NC), ore: makeOre(seed), rich: makeRich(seed), solid: new Uint8Array(NC), keep: new Uint8Array(NC) };
   const fill = (a: Uint8Array, r: { x: number; y: number; w: number; h: number }): void => {
     for (let j = 0; j < r.h; j++) for (let i = 0; i < r.w; i++) if (inGrid(r.x + i, r.y + j)) a[cell(r.x + i, r.y + j)] = 1;
   };
