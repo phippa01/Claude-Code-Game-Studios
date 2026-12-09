@@ -1,7 +1,7 @@
 // Playwright: the single-file build opened from disk, driven through the game-state hook
 // (src/hook.ts), the keys and the mouse. npm run smoke runs only the @boot test.
 // Design: design/game-brief.md (the 3D pit: mark the ore, mark a dump, buy a shovel and two
-// trucks, ship contract 1).
+// trucks, ship contract 1; upgrade the plant, build the steel mill, make steel).
 import { expect, test, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -22,6 +22,10 @@ const SEED = 7, STEPS_PER_SECOND = 60;
 /** Long enough for one shovel and two trucks to ship contract 1 from the outcrop. */
 const FIRST_SHIFT_SECONDS = 300;
 const REPLAY_STEPS = 3000;
+/** The map's width in cells (NX in src/pit/terrain.ts) and the block value of iron ore (ORE). */
+const MAP_WIDTH = 64, IRON_ORE = 1;
+/** Seconds of a mine with coal, the steel mill and upgrades already bought: long enough to rail steel. */
+const SHOWCASE_SECONDS = 600;
 
 interface Summary {
   scene: string; t: number; money: number; order: number; shipped: number;
@@ -84,13 +88,13 @@ function summary(page: Page): Promise<Summary> {
 
 /** The middle of the ore that shows at the surface, in cells. */
 function outcrop(page: Page): Promise<{ x: number; y: number }> {
-  return page.evaluate(() => {
+  return page.evaluate(([width, iron]) => {
     const p = window.game!.state as { ore: Uint8Array; h: Int8Array };
-    const cells = p.h.length, depth = p.ore.length / cells, width = 48;
+    const cells = p.h.length, depth = p.ore.length / cells;
     let sx = 0, sy = 0, n = 0;
-    for (let i = 0; i < cells; i++) if (p.ore[i * depth]) { sx += i % width; sy += Math.floor(i / width); n++; }
+    for (let i = 0; i < cells; i++) if (p.ore[i * depth] === iron) { sx += i % width; sy += Math.floor(i / width); n++; }
     return { x: Math.round(sx / n) + 0.5, y: Math.round(sy / n) + 0.5 };
-  });
+  }, [MAP_WIDTH, IRON_ORE]);
 }
 
 test('boots to the title with the mine drawn in 3D and no errors @boot', async ({ page }) => {
@@ -160,4 +164,46 @@ test('the same seed runs the same mine, and another seed lays the ore somewhere 
   expect(again).toEqual(first);
   expect(first.end.shipped).toBeGreaterThan(0);
   expect(other.ore).not.toEqual(first.ore);
+});
+
+/** The plant's numbers: levels, the mill, and what has been made and railed. */
+function plant(page: Page): Promise<{ money: number; crusher: number; yard: number; loadout: number; mill: boolean; coal: number; made: number; steelShipped: number; belt: number }> {
+  return page.evaluate(() => {
+    const p = window.game!.state as { money: number; lvl: { crusher: number; yard: number; loadout: number }; mill: boolean; moved: { coal: number }; made: number; steelShipped: number; belt: number[] };
+    return { money: p.money, crusher: p.lvl.crusher, yard: p.lvl.yard, loadout: p.lvl.loadout, mill: p.mill, coal: p.moved.coal, made: p.made, steelShipped: p.steelShipped, belt: p.belt.length };
+  });
+}
+
+test('the plant panel upgrades each stage and builds the steel mill by keys', async ({ page }) => {
+  const errors = await open(page, `manual=1&seed=${SEED}&scene=play`);
+  const price = config.cost_crusher_upgrade.value + config.cost_yard_upgrade.value + config.cost_loadout_upgrade.value + config.cost_steel_mill.value;
+  await page.evaluate(cash => { (window.game!.state as { money: number }).money = cash; }, price + 1000);
+  const before = await plant(page);
+
+  // The letters do nothing until the panel is open.
+  await key(page, 'KeyC');
+  const shut = await plant(page);
+  await key(page, 'Digit8');
+  for (const k of ['KeyC', 'KeyY', 'KeyL', 'KeyB']) await key(page, k);
+  const after = await plant(page);
+
+  expect([before.crusher, before.yard, before.loadout, before.mill]).toEqual([1, 1, 1, false]);
+  expect(shut.crusher).toBe(1);
+  expect([after.crusher, after.yard, after.loadout, after.mill]).toEqual([2, 2, 2, true]);
+  expect(before.money - after.money).toBeGreaterThanOrEqual(price);
+  expect(before.money - after.money).toBeLessThan(price + 1000); // plus a moment's running costs
+  expect(errors).toEqual([]);
+});
+
+test('a mine with coal and the steel mill makes steel and rails it', async ({ page }) => {
+  const errors = await open(page, `manual=1&seed=${SEED}&show=${SHOWCASE_SECONDS}`);
+
+  await step(page, STEPS_PER_SECOND, true);
+  const end = await plant(page);
+
+  expect(end.mill).toBe(true);
+  expect(end.coal).toBeGreaterThan(0);
+  expect(end.made).toBeGreaterThan(0);
+  expect(end.steelShipped).toBeGreaterThan(0);
+  expect(errors).toEqual([]);
 });

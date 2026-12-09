@@ -1,53 +1,29 @@
 // The 3D view of the pit (three.js r186): it draws the state in src/pit/ and changes none of
-// it. The ground is rebuilt as stepped benches whenever it changes; machines, the plant and
-// the train are simple solid models. Design: design/game-brief.md (3D pit).
+// it. The ground is rebuilt as stepped benches whenever it changes; the country round the mine
+// (mesas, gum trees, rocks, clouds) is built once; machines come from models.ts and the plant
+// from plant.ts. Design: design/game-brief.md (3D pit).
 
 import * as THREE from 'three';
 import type { Pit, Shovel, Truck } from '../pit/sim';
-import { DEPTH, DX4, DY4, NC, NX, NY, PLANT, blockKind, cell, inGrid, oreBelow } from '../pit/terrain';
+import { COAL, DEPTH, DX4, DY4, NC, NX, NY, ORE, PLANT, blockKind, cell, inGrid, oreBelow } from '../pit/terrain';
+import { M, col, hash, smooth } from './kit';
+import { makeShovel, makeTruck } from './models';
+import { makePlant } from './plant';
+import { BENCH, CELL, wx, wz } from './space';
+import type { ViewFrame } from './space';
 
-/** A cell's width and a bench's height, in world units. */
-export const CELL = 3, BENCH = 1.4;
+export { CELL } from './space';
+export type { ViewFrame } from './space';
+
 /** A ramp between benches: how far back from the cell's middle it starts, and its half width. */
 const RAMP_BACK = CELL * 0.275, RAMP_HALF = CELL * 0.42;
-
-/** What the view needs each frame besides the mine itself. */
-export interface ViewFrame {
-  /** Seconds, for animation. */
-  time: number;
-  /** Show the orebody under the ground. */
-  survey: boolean;
-  /** The cell under the mouse, or -1. */
-  hover: number;
-  /** A box being dragged, in cells, and what it will do. */
-  box: { x0: number; y0: number; x1: number; y1: number; kind: 'dig' | 'dump' | 'erase' } | null;
-  loadTime: number;
-  /** Loads the crusher's hopper holds, for how full to draw it. */
-  hopperCapacity: number;
-  trainTravel: number;
-  trainCapacity: number;
-  stockCapacity: number;
-}
 
 /** The orbiting camera: what it looks at on the ground, and from where. */
 export interface Cam { tx: number; tz: number; yaw: number; pitch: number; dist: number }
 
-const col = (hex: string): THREE.Color => new THREE.Color(hex);
 const C = {
-  earth: col('#b0603f'), earth2: col('#9a5236'), rock: col('#a8826a'), rockDeep: col('#857870'), ore: col('#5e5478'), oreHi: col('#8272a0'),
-  rubble: col('#a89480'), road: col('#7a6657'), pad: col('#8f877c'), plan: col('#f2c21b'), dump: col('#9fd0f0'), survey: col('#ff4fa0'),
-};
-const hash = (x: number, y: number, k = 0): number => {
-  let h = Math.imul(x * 374761393 + y * 668265263 + k * 2246822519, 1274126177);
-  h = Math.imul(h ^ (h >>> 13), 1274126177);
-  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
-};
-/** Smooth noise in 0..1: the hash on a lattice, blended between its points. */
-const smooth = (x: number, y: number, k: number, wrap = 0): number => {
-  const xi = Math.floor(x), yi = Math.floor(y), fx = x - xi, fy = y - yi, u = fx * fx * (3 - 2 * fx), v = fy * fy * (3 - 2 * fy);
-  const at = (ix: number, iy: number): number => hash(wrap ? ((ix % wrap) + wrap) % wrap : ix, wrap ? ((iy % wrap) + wrap) % wrap : iy, k);
-  const a = at(xi, yi), b = at(xi + 1, yi), c = at(xi, yi + 1), d = at(xi + 1, yi + 1);
-  return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
+  earth: col('#b0603f'), earth2: col('#9a5236'), rock: col('#a8826a'), rockDeep: col('#857870'), ore: col('#5e5478'), oreHi: col('#8272a0'), coal: col('#363940'), coalHi: col('#5a606e'),
+  rubble: col('#a89480'), road: col('#7a6657'), pad: col('#8f877c'), plan: col('#f2c21b'), dump: col('#9fd0f0'), survey: col('#ff4fa0'), surveyCoal: col('#22d3c5'),
 };
 /** How light the ground is at a point of the map (in cells): slow drifts, so it reads as country, not tiles. */
 const shade = (x: number, y: number): number => 0.84 + 0.2 * smooth(x / 7, y / 7, 21) + 0.1 * smooth(x / 2.3, y / 2.3, 22);
@@ -63,83 +39,6 @@ function grainTexture(): THREE.CanvasTexture {
   const t = new THREE.CanvasTexture(cv);
   t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
   return t;
-}
-/** World x of a cell column's west edge, and world z of a row's north edge. */
-const wx = (x: number): number => (x - NX / 2) * CELL, wz = (y: number): number => (y - NY / 2) * CELL;
-
-function box(w: number, h: number, d: number, mat: THREE.Material, x = 0, y = 0, z = 0): THREE.Mesh {
-  const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
-  m.position.set(x, y, z); m.castShadow = true; m.receiveShadow = true;
-  return m;
-}
-const lam = (hex: string): THREE.MeshLambertMaterial => new THREE.MeshLambertMaterial({ color: hex });
-const M = {
-  yellow: lam('#e8b21a'), yellowDark: lam('#b8860f'), steel: lam('#3a3d42'), tyre: lam('#1b1b1d'), glass: lam('#22323c'), white: lam('#e9e6df'),
-  concrete: lam('#9c9a94'), shed: lam('#7f96a6'), shedDark: lam('#5d7282'), belt: lam('#2c2c30'), rail: lam('#5a5148'), sleeper: lam('#4a3b30'),
-  ballast: lam('#8a8178'), loco: lam('#d8662a'), wagon: lam('#6e3a2c'), ore: lam('#5e5478'), waste: lam('#94705a'), shrub: lam('#7d8a4c'), hill: lam('#a35a3c'),
-  clad: lam('#cfc8b6'), roof: lam('#6f8797'), frame: lam('#a9b0b3'), dark: lam('#24262a'),
-};
-
-/** A ridged roof, its ridge running along z. */
-function gable(w: number, d: number, rise: number, mat: THREE.Material, x: number, y: number, z: number): THREE.Mesh {
-  const sh = new THREE.Shape(); sh.moveTo(-w / 2, 0); sh.lineTo(w / 2, 0); sh.lineTo(0, rise); sh.closePath();
-  const geo = new THREE.ExtrudeGeometry(sh, { depth: d, bevelEnabled: false }); geo.translate(0, 0, -d / 2);
-  const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = true; m.receiveShadow = true;
-  return m;
-}
-/** A square funnel: a bin's bottom, or a hopper. */
-function funnel(top: number, bottom: number, h: number, mat: THREE.Material, x: number, y: number, z: number): THREE.Mesh {
-  const m = new THREE.Mesh(new THREE.CylinderGeometry(top * Math.SQRT1_2, bottom * Math.SQRT1_2, h, 4), mat);
-  m.rotation.y = Math.PI / 4; m.position.set(x, y, z); m.castShadow = true; m.receiveShadow = true;
-  return m;
-}
-/** A belt conveyor on trestles from one point up to another, with lumps of ore that ride it while it runs. */
-function makeConveyor(ax: number, ay: number, az: number, bx: number, by: number, bz: number): { group: THREE.Group; run(t: number, on: boolean): void } {
-  const group = new THREE.Group(), dx = bx - ax, dy = by - ay, dz = bz - az, flat = Math.hypot(dx, dz), len = Math.hypot(flat, dy);
-  const span = new THREE.Group(); span.position.set(ax, ay, az); span.rotation.y = -Math.atan2(dz, dx); span.rotation.z = Math.atan2(dy, flat);
-  span.add(box(len, 0.1, 0.72, M.belt, len / 2, 0.1, 0), box(len, 0.34, 0.08, M.frame, len / 2, -0.02, 0.44), box(len, 0.34, 0.08, M.frame, len / 2, -0.02, -0.44), box(len, 0.06, 0.8, M.frame, len / 2, -0.2, 0));
-  const lumps: THREE.Mesh[] = [], n = Math.max(2, Math.floor(len / 0.85));
-  for (let k = 0; k < n; k++) { const m = box(0.34, 0.2, 0.42, M.ore, 0, 0.24, (hash(k, 51) - 0.5) * 0.14); m.rotation.y = hash(k, 52) * 3; span.add(m); lumps.push(m); }
-  group.add(span);
-  const px = -dz / flat * 0.44, pz = dx / flat * 0.44;
-  for (let u = 3.2; u < flat - 0.6; u += 3.4) { // a trestle every few metres
-    const x = ax + dx * u / flat, y = ay + dy * u / flat - 0.2, z = az + dz * u / flat;
-    if (y < 0.6) continue;
-    group.add(box(0.14, y, 0.14, M.frame, x + px, y / 2, z + pz), box(0.14, y, 0.14, M.frame, x - px, y / 2, z - pz));
-    const tie = box(0.1, 0.1, 0.88, M.frame, x, y * 0.55, z); tie.rotation.y = -Math.atan2(dz, dx); group.add(tie);
-  }
-  return { group, run(t, on) { lumps.forEach((m, k) => { m.visible = on; m.position.x = ((k + (t * 1.6) % 1) / n) * len; }); } };
-}
-
-/** A haul truck, facing +x: chassis, six wheels, cab, and a tray that tips. */
-function makeTruck(): THREE.Group {
-  const g = new THREE.Group(), body = new THREE.Group();
-  g.add(body); g.userData.body = body;
-  body.add(box(2.1, 0.3, 0.9, M.steel, 0, 0.62, 0));
-  const wheel = new THREE.CylinderGeometry(0.4, 0.4, 0.3, 14); wheel.rotateX(Math.PI / 2);
-  for (const [x, z] of [[0.7, 0.55], [0.7, -0.55], [-0.45, 0.55], [-0.45, -0.55], [-0.8, 0.55], [-0.8, -0.55]]) {
-    const w = new THREE.Mesh(wheel, M.tyre); w.position.set(x, 0.4, z); w.castShadow = true; body.add(w);
-  }
-  body.add(box(0.5, 0.6, 0.55, M.yellow, 0.72, 1.12, -0.22), box(0.52, 0.22, 0.5, M.glass, 0.74, 1.22, -0.22), box(0.35, 0.5, 0.9, M.yellowDark, 1.0, 0.75, 0));
-  const tray = new THREE.Group(); tray.position.set(-0.95, 0.82, 0); body.add(tray); g.userData.tray = tray;
-  tray.add(box(1.7, 0.12, 1.25, M.yellow, 0.75, 0.06, 0), box(1.7, 0.55, 0.1, M.yellow, 0.75, 0.36, 0.62), box(1.7, 0.55, 0.1, M.yellow, 0.75, 0.36, -0.62),
-    box(0.1, 0.7, 1.25, M.yellow, 1.58, 0.42, 0), box(0.6, 0.08, 1.25, M.yellow, 1.85, 0.78, 0));
-  const load = new THREE.Mesh(new THREE.SphereGeometry(0.72, 10, 6), M.waste); load.scale.set(1.1, 0.5, 0.8); load.position.set(0.75, 0.55, 0); load.castShadow = true;
-  tray.add(load); g.userData.load = load;
-  return g;
-}
-
-/** A mining shovel, facing +x: tracks, a house that swings, boom, stick and bucket. */
-function makeShovel(): THREE.Group {
-  const g = new THREE.Group();
-  g.add(box(2.3, 0.5, 0.5, M.steel, 0, 0.25, 0.75), box(2.3, 0.5, 0.5, M.steel, 0, 0.25, -0.75), box(1.4, 0.3, 1.2, M.steel, 0, 0.6, 0));
-  const top = new THREE.Group(); top.position.y = 0.75; g.add(top); g.userData.top = top;
-  top.add(box(1.8, 1.0, 1.5, M.yellow, -0.35, 0.55, 0), box(0.6, 0.7, 0.55, M.white, 0.45, 0.8, 0.5), box(0.62, 0.3, 0.5, M.glass, 0.47, 0.9, 0.5), box(0.5, 0.6, 1.5, M.yellowDark, -1.25, 0.55, 0));
-  const boom = new THREE.Group(); boom.position.set(0.45, 0.6, 0); boom.rotation.z = 0.75; top.add(boom); g.userData.boom = boom;
-  boom.add(box(2.3, 0.28, 0.32, M.yellow, 1.15, 0, 0));
-  const stick = new THREE.Group(); stick.position.set(2.3, 0, 0); stick.rotation.z = -1.9; boom.add(stick); g.userData.stick = stick;
-  stick.add(box(1.5, 0.22, 0.26, M.yellowDark, 0.75, 0, 0), box(0.6, 0.55, 0.7, M.steel, 1.6, -0.1, 0));
-  return g;
 }
 
 /** The view: one scene, built once, then synced to the mine each frame. */
@@ -157,23 +56,25 @@ export function createView(canvas: HTMLCanvasElement): {
   renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.05;
   const scene = new THREE.Scene();
   const haze = col('#dcc7a8');
-  scene.background = haze; scene.fog = new THREE.Fog(haze, 170, 520);
-  const camera = new THREE.PerspectiveCamera(38, 16 / 9, 1, 2400);
+  scene.background = haze; scene.fog = new THREE.Fog(haze, 260, 950);
+  const camera = new THREE.PerspectiveCamera(38, 16 / 9, 1, 4200);
   // the sky: haze at the horizon, blue overhead
-  const skyGeo = new THREE.SphereGeometry(1100, 24, 14), skyCol: number[] = [], skyTop = col('#6fa3d8'), skyK = new THREE.Color();
-  for (let n = 0; n < skyGeo.attributes.position.count; n++) { skyK.copy(haze).lerp(skyTop, Math.max(0, Math.min(1, skyGeo.attributes.position.getY(n) / 1100 / 0.42)) ** 0.7); skyCol.push(skyK.r, skyK.g, skyK.b); }
+  const SKY = 1900, skyGeo = new THREE.SphereGeometry(SKY, 24, 14), skyCol: number[] = [], skyTop = col('#5f97d4'), skyK = new THREE.Color();
+  for (let n = 0; n < skyGeo.attributes.position.count; n++) { skyK.copy(haze).lerp(skyTop, Math.max(0, Math.min(1, skyGeo.attributes.position.getY(n) / SKY / 0.42)) ** 0.7); skyCol.push(skyK.r, skyK.g, skyK.b); }
   skyGeo.setAttribute('color', new THREE.Float32BufferAttribute(skyCol, 3));
   scene.add(new THREE.Mesh(skyGeo, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide, fog: false, depthWrite: false })));
-  scene.add(new THREE.HemisphereLight('#dbe8ff', '#b07a55', 1.75));
-  const sun = new THREE.DirectionalLight('#fff0d2', 2.5);
-  sun.position.set(-52, 110, 40); sun.castShadow = true;
-  sun.shadow.mapSize.set(2048, 2048); sun.shadow.intensity = 0.72; sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.06;
-  Object.assign(sun.shadow.camera, { left: -95, right: 95, top: 95, bottom: -95, near: 10, far: 320 });
+  scene.add(new THREE.HemisphereLight('#dbe8ff', '#b07a55', 1.7));
+  // the sun follows the camera, so its shadows stay sharp wherever on the big map you look
+  const sun = new THREE.DirectionalLight('#fff0d2', 2.6), SUN = new THREE.Vector3(-70, 150, 56), SHADOW = 125;
+  sun.castShadow = true;
+  sun.shadow.mapSize.set(4096, 4096); sun.shadow.intensity = 0.74; sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.07;
+  Object.assign(sun.shadow.camera, { left: -SHADOW, right: SHADOW, top: SHADOW, bottom: -SHADOW, near: 10, far: 460 });
   scene.add(sun, sun.target);
+  const mtx = new THREE.Matrix4(), quat = new THREE.Quaternion(), vPos = new THREE.Vector3(), vScale = new THREE.Vector3(), tint = new THREE.Color();
 
-  // the country around the map: flat ground to the haze, and low hills on the horizon
+  // the country around the map: flat ground to the haze
   const grain = grainTexture(), GRAIN = 11;
-  const farMat = new THREE.MeshLambertMaterial({ color: C.earth.clone().lerp(C.earth2, 0.5), map: grain }), FAR = 1600, mw = NX * CELL / 2, md = NY * CELL / 2;
+  const farMat = new THREE.MeshLambertMaterial({ color: C.earth.clone().lerp(C.earth2, 0.5), map: grain }), FAR = 2600, mw = NX * CELL / 2, md = NY * CELL / 2;
   // four slabs around the map, so the pit can go down through the middle
   for (const [x0, x1, z0, z1] of [[-FAR, FAR, -FAR, -md], [-FAR, FAR, md, FAR], [-FAR, -mw, -md, md], [mw, FAR, -md, md]]) {
     const geo = new THREE.PlaneGeometry(x1 - x0, z1 - z0), uvs = geo.attributes.uv;
@@ -181,10 +82,25 @@ export function createView(canvas: HTMLCanvasElement): {
     const slab = new THREE.Mesh(geo, farMat);
     slab.rotation.x = -Math.PI / 2; slab.position.set((x0 + x1) / 2, -0.01, (z0 + z1) / 2); slab.receiveShadow = true; scene.add(slab);
   }
-  for (let k = 0; k < 26; k++) {
-    const a = k / 26 * Math.PI * 2 + hash(k, 1) * 0.2, r = 250 + hash(k, 2) * 90;
-    const hill = new THREE.Mesh(new THREE.SphereGeometry(1, 10, 6), M.hill);
-    hill.scale.set(50 + hash(k, 3) * 60, 9 + hash(k, 4) * 16, 40 + hash(k, 5) * 50); hill.position.set(Math.cos(a) * r, -2, Math.sin(a) * r); scene.add(hill);
+  // mesas on the horizon: a slope of fallen rock, a cliff in banded strata, and a flat cap
+  const strata = ['#8d3f2a', '#a8553a', '#7e3a2b', '#b9673f', '#94482f'].map(h => new THREE.MeshLambertMaterial({ color: h, flatShading: true }));
+  const talus = new THREE.MeshLambertMaterial({ color: '#a45c3d', flatShading: true });
+  for (let k = 0; k < 22; k++) {
+    const a = k / 22 * Math.PI * 2 + hash(k, 1) * 0.25, r = 400 + hash(k, 2) * 330, w = 46 + hash(k, 3) * 80, h = 22 + hash(k, 4) * 34, g = new THREE.Group();
+    const skirt = new THREE.Mesh(new THREE.CylinderGeometry(w * 0.72, w * 1.3, h * 0.55, 11), talus); skirt.position.y = h * 0.27; g.add(skirt);
+    let y = h * 0.45, rad = w * 0.78;
+    for (let b = 0; b < 4; b++) {
+      const bh = h * (0.1 + hash(k, 20 + b) * 0.12), band = new THREE.Mesh(new THREE.CylinderGeometry(rad * (0.95 + (b % 2) * 0.05), rad, bh, 11), strata[(k + b) % strata.length]);
+      band.position.y = y + bh / 2; band.rotation.y = b * 0.3; g.add(band); y += bh; rad *= 0.94 + (b % 2) * 0.05;
+    }
+    g.position.set(Math.cos(a) * r, -1, Math.sin(a) * r); g.rotation.y = hash(k, 5) * 3; g.scale.set(1, 1, 0.55 + hash(k, 6) * 0.6); scene.add(g);
+  }
+  // clouds, drifting
+  const clouds: THREE.Group[] = [];
+  for (let k = 0; k < 16; k++) {
+    const g = new THREE.Group(), n = 4 + Math.floor(hash(k, 61) * 4);
+    for (let j = 0; j < n; j++) { const b = new THREE.Mesh(new THREE.SphereGeometry(1, 9, 6), M.cloud); b.scale.set(34 + hash(k, 62 + j) * 30, 9 + hash(k, 70 + j) * 7, 22 + hash(k, 78 + j) * 20); b.position.set((j - n / 2) * 30 + hash(k, 86 + j) * 14, hash(k, 94 + j) * 6, (hash(k, 102 + j) - 0.5) * 30); g.add(b); }
+    g.userData.x = (hash(k, 63) - 0.5) * 2400; g.position.set(0, 230 + hash(k, 64) * 130, (hash(k, 65) - 0.5) * 2200); g.renderOrder = -1; scene.add(g); clouds.push(g);
   }
 
   // the ground: rebuilt whenever the mine's version changes
@@ -192,95 +108,81 @@ export function createView(canvas: HTMLCanvasElement): {
   const ground = new THREE.Mesh(new THREE.BufferGeometry(), groundMat);
   ground.receiveShadow = true; ground.castShadow = true; scene.add(ground);
   let builtVer = -1, builtSurvey = false;
+  /** The ramps worth drawing: steps between benches on a haul road, not every step a truck once crossed. */
+  const shownRamps = new Set<number>();
 
   // marks being dragged, and the cell under the mouse
   const overlayMat = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.55, depthWrite: false, side: THREE.DoubleSide });
   const overlay = new THREE.Mesh(new THREE.BufferGeometry(), overlayMat); overlay.renderOrder = 2; scene.add(overlay);
   let overlayKey = '';
 
-  // shrubs on untouched ground
-  const SHRUBS = 520;
-  const shrubs = new THREE.InstancedMesh(new THREE.SphereGeometry(0.46, 7, 5), new THREE.MeshLambertMaterial({ color: '#ffffff' }), SHRUBS);
-  shrubs.castShadow = true; scene.add(shrubs);
-  const shrubAt: { i: number; x: number; z: number; s: number }[] = [];
-  for (let k = 0; k < SHRUBS; k++) {
-    const x = 1 + Math.floor(hash(k, 11) * (NX - 2)), y = 1 + Math.floor(hash(k, 12) * (NY - 2));
-    shrubAt.push({ i: cell(x, y), x: wx(x) + (0.15 + hash(k, 13) * 0.7) * CELL, z: wz(y) + (0.15 + hash(k, 14) * 0.7) * CELL, s: 0.5 + hash(k, 15) * 0.9 });
-    shrubs.setColorAt(k, col('#8f9450').lerp(col('#c2b56a'), hash(k, 16)).multiplyScalar(0.8 + hash(k, 17) * 0.3));
+  // what grows and lies on the country: spinifex, gum trees and loose rock. On the map they go where the ground is disturbed
+  const SCRUB = 1000, TREES = 300, ROCKS = 280;
+  /** A spot for a plant or a rock: on the map (i is its cell) or out in the country (i is -1). */
+  const scatter = (k: number, ch: number, onMap: number): { i: number; x: number; z: number; s: number } => {
+    if (hash(k, ch) < onMap) {
+      const x = 1 + Math.floor(hash(k, ch + 1) * (NX - 2)), y = 1 + Math.floor(hash(k, ch + 2) * (NY - 2));
+      return { i: cell(x, y), x: wx(x) + (0.15 + hash(k, ch + 3) * 0.7) * CELL, z: wz(y) + (0.15 + hash(k, ch + 4) * 0.7) * CELL, s: 0.6 + hash(k, ch + 5) * 0.8 };
+    }
+    for (let n = 0; ; n++) {
+      const a = hash(k, ch + 6 + n) * Math.PI * 2, r = 60 + hash(k, ch + 7 + n) ** 1.6 * 480, x = Math.cos(a) * r, z = Math.sin(a) * r;
+      if (Math.abs(x) > mw + 2 || Math.abs(z) > md + 2 || n > 6) return { i: -1, x, z, s: 0.7 + hash(k, ch + 5) * 0.9 };
+    }
+  };
+  const lit = new THREE.MeshLambertMaterial({ color: '#ffffff' }), litFlat = new THREE.MeshLambertMaterial({ color: '#ffffff', flatShading: true });
+  const shrubs = new THREE.InstancedMesh(new THREE.SphereGeometry(0.5, 7, 5), lit, SCRUB), shrubAt = Array.from({ length: SCRUB }, (_, k) => scatter(k, 110, 0.6));
+  const trunkGeo = new THREE.CylinderGeometry(0.07, 0.13, 1, 6); trunkGeo.translate(0, 0.5, 0);
+  const trunks = new THREE.InstancedMesh(trunkGeo, M.trunk, TREES), crowns = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 1), litFlat, TREES * 2), treeAt = Array.from({ length: TREES }, (_, k) => scatter(k, 130, 0.2));
+  const rocks = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(0.5, 0), litFlat, ROCKS), rockAt = Array.from({ length: ROCKS }, (_, k) => scatter(k, 150, 0.45));
+  for (const m of [shrubs, trunks, crowns, rocks]) { m.castShadow = true; m.receiveShadow = true; m.frustumCulled = false; scene.add(m); }
+  for (let k = 0; k < SCRUB; k++) shrubs.setColorAt(k, tint.set('#8f9450').lerp(col('#cdbb72'), hash(k, 16)).multiplyScalar(0.8 + hash(k, 17) * 0.3));
+  for (let k = 0; k < TREES * 2; k++) crowns.setColorAt(k, tint.set('#566f45').lerp(col('#8c9a62'), hash(k, 18)).multiplyScalar(0.85 + hash(k, 19) * 0.3));
+  for (let k = 0; k < ROCKS; k++) rocks.setColorAt(k, tint.set('#8a5a44').lerp(col('#b08a72'), hash(k, 23)));
+  /** Sets out everything that grows; what stands on worked ground is gone. */
+  function plantOut(p: Pit): void {
+    const gone = (i: number): boolean => i >= 0 && (p.h[i] !== 0 || !!p.plan[i] || !!p.dump[i] || !!p.keep[i] || !!p.solid[i] || p.traffic[i] > 0 || p.fill[i] > 0 || blockKind(p, i) !== 'waste');
+    const put = (mesh: THREE.InstancedMesh, k: number, x: number, y: number, z: number, sx: number, sy: number, sz: number, turnY = 0): void => {
+      mesh.setMatrixAt(k, mtx.compose(vPos.set(x, y, z), quat.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, turnY), vScale.set(sx, sy, sz)));
+    };
+    shrubAt.forEach((s, k) => { const v = gone(s.i) ? 0 : s.s; put(shrubs, k, s.x, 0.08, s.z, v, v * 0.55, v); });
+    rockAt.forEach((s, k) => { const v = gone(s.i) ? 0 : s.s * (hash(k, 24) < 0.15 ? 2.2 : 1); put(rocks, k, s.x, v * 0.18, s.z, v * 1.3, v * 0.8, v, hash(k, 25) * 6); });
+    treeAt.forEach((s, k) => {
+      const v = gone(s.i) ? 0 : 1, h = 1.7 + s.s * 1.5, w = 0.75 + s.s * 0.6;
+      put(trunks, k, s.x, 0, s.z, v * (0.8 + s.s), v * h, v * (0.8 + s.s));
+      put(crowns, k * 2, s.x + 0.2, h + w * 0.25, s.z, v * w, v * w * 0.62, v * w, k);
+      put(crowns, k * 2 + 1, s.x - w * 0.55, h - w * 0.05, s.z + w * 0.4, v * w * 0.7, v * w * 0.45, v * w * 0.7, k * 2);
+    });
+    for (const m of [shrubs, trunks, crowns, rocks]) m.instanceMatrix.needsUpdate = true;
   }
   // dust behind moving trucks: puffs that swell, drift up and thin out
-  const DUST = 200, DUST_LIFE = 1.7, DUST_EVERY = 0.2;
+  const DUST = 320, DUST_LIFE = 1.9, DUST_EVERY = 0.2;
   const dust = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.5, 1), new THREE.MeshLambertMaterial({ color: '#e0b890', transparent: true, opacity: 0.34, depthWrite: false }), DUST);
   dust.frustumCulled = false; dust.renderOrder = 1; scene.add(dust);
-  const puffs: { x: number; y: number; z: number; t: number }[] = [];
+  const puffs: { x: number; y: number; z: number; t: number; big: number }[] = [];
   let puffN = 0, puffSlot = -1, puffT = 0;
 
-  // ---- the plant: ROM crusher, conveyor, stockpile, load-out, rail --------------------------
-  const plant = new THREE.Group(); scene.add(plant);
-  const cx = wx(PLANT.crusher.x) + CELL, cz = wz(PLANT.crusher.y) + CELL;
-  const sx = wx(PLANT.stockpile.x) + CELL, sz = wz(PLANT.stockpile.y) + CELL;
-  const railWX = wx(PLANT.railX) + CELL / 2, tipZ = wz(PLANT.tip.y) + CELL / 2;
-  // the ROM pocket: trucks back up to the kerb and tip into the hopper
-  plant.add(box(0.45, 0.9, 3.6, M.concrete, cx - 2.8, 0.45, tipZ), box(3.1, 0.6, 3.4, M.concrete, cx - 1.2, 0.3, tipZ), funnel(3.0, 1.3, 1.5, M.steel, cx - 1.2, 1.35, tipZ));
-  for (const dz of [-1.2, -0.6, 0, 0.6, 1.2]) plant.add(box(2.9, 0.08, 0.1, M.dark, cx - 1.2, 2.12, tipZ + dz)); // the grizzly bars
-  const hopperOre = new THREE.Mesh(new THREE.SphereGeometry(1.25, 10, 6), M.ore); hopperOre.position.set(cx - 1.2, 1.95, tipZ); hopperOre.castShadow = true; plant.add(hopperOre);
-  // the crusher house, and the feeder that climbs into it from under the hopper
-  const hx = cx + 1.5, hz = cz - 0.4;
-  plant.add(box(3.4, 0.5, 5.0, M.concrete, hx, 0.25, hz), box(3.0, 4.6, 4.6, M.clad, hx, 2.8, hz), gable(3.3, 4.9, 0.9, M.roof, hx, 5.1, hz));
-  plant.add(box(0.06, 1.9, 1.3, M.dark, hx - 1.52, 1.45, hz - 1.2), box(0.06, 0.7, 2.6, M.glass, hx - 1.52, 4.1, hz), box(1.5, 1.5, 0.9, M.clad, hx - 0.2, 1.2, tipZ + 0.2));
-  const feederRun = makeConveyor(cx - 1.0, 0.55, tipZ, hx - 0.8, 2.6, tipZ); plant.add(feederRun.group);
-  // the product belt up to the stacker, and the stockpile under it
-  const productRun = makeConveyor(hx + 1.4, 1.1, cz, sx - 0.2, 5.3, sz); plant.add(productRun.group);
-  plant.add(box(0.9, 0.7, 0.95, M.frame, sx, 5.35, sz), box(0.35, 0.9, 0.35, M.steel, sx + 0.15, 4.7, sz));
-  const pile = new THREE.Mesh(new THREE.ConeGeometry(2.9, 3.4, 18), M.ore); pile.castShadow = true; pile.receiveShadow = true; plant.add(pile);
-  // the reclaim belt from the stockpile up to the load-out bin over the track
-  plant.add(box(1.6, 0.7, 1.2, M.concrete, sx + 2.6, 0.35, sz));
-  const reclaimRun = makeConveyor(sx + 2.6, 0.75, sz, railWX - 0.3, 6.5, sz); plant.add(reclaimRun.group);
-  plant.add(box(2.7, 1.7, 2.9, M.clad, railWX, 6.1, sz), gable(3.0, 3.2, 0.6, M.roof, railWX, 6.95, sz), funnel(2.6, 0.8, 1.1, M.steel, railWX, 4.7, sz), box(0.5, 0.7, 0.5, M.steel, railWX, 3.85, sz));
-  for (const [dx, dz] of [[-1.25, -1.3], [1.25, -1.3], [-1.25, 1.3], [1.25, 1.3]]) plant.add(box(0.2, 5.3, 0.2, M.frame, railWX + dx, 2.65, sz + dz));
-  plant.add(box(2.7, 0.12, 0.12, M.frame, railWX, 3.0, sz - 1.3), box(2.7, 0.12, 0.12, M.frame, railWX, 3.0, sz + 1.3));
-  // the rail line
-  const railLen = NY * CELL + 240;
-  plant.add(box(2.6, 0.2, railLen, M.ballast, railWX, 0.1, 0), box(0.12, 0.14, railLen, M.rail, railWX - 0.55, 0.3, 0), box(0.12, 0.14, railLen, M.rail, railWX + 0.55, 0.3, 0));
-  const sleepers = new THREE.InstancedMesh(new THREE.BoxGeometry(1.9, 0.1, 0.24), M.sleeper, Math.floor(railLen / 0.9));
-  const mtx = new THREE.Matrix4();
-  for (let k = 0; k < sleepers.count; k++) { mtx.makeTranslation(railWX, 0.22, -railLen / 2 + k * 0.9); sleepers.setMatrixAt(k, mtx); }
-  plant.add(sleepers);
-  // the workshop by the yard, its fuel tank, and light masts round the pad
-  const yx = wx(PLANT.yard.x) + CELL * 2.6, yz = wz(PLANT.yard.y) + CELL * 2.3;
-  plant.add(box(7, 3.2, 4.6, M.clad, yx, 1.6, yz), gable(4.9, 7.2, 1.0, M.roof, 0, 0, 0));
-  const shedRoof = plant.children[plant.children.length - 1]; shedRoof.rotation.y = Math.PI / 2; shedRoof.position.set(yx, 3.2, yz);
-  for (const dx of [-1.9, 1.3]) plant.add(box(2.4, 2.5, 0.1, M.dark, yx + dx, 1.25, yz - 2.31));
-  const tank = new THREE.Mesh(new THREE.CylinderGeometry(0.8, 0.8, 3, 14), M.white); tank.rotation.z = Math.PI / 2; tank.position.set(yx + 6, 1.1, yz + 1); tank.castShadow = true;
-  plant.add(tank, box(0.2, 0.6, 1.2, M.steel, yx + 5, 0.3, yz + 1), box(0.2, 0.6, 1.2, M.steel, yx + 7, 0.3, yz + 1));
-  for (const [mx, mz] of [[cx - 5.5, cz - 5], [sx + 1, sz + 5.5], [yx - 5, yz + 3.5]]) plant.add(box(0.16, 7, 0.16, M.frame, mx, 3.5, mz), box(1.1, 0.25, 0.5, M.white, mx, 7.05, mz));
-  // the train: a locomotive and wagons that fill
-  const train = new THREE.Group(); scene.add(train);
-  train.add(box(1.7, 1.7, 5.2, M.loco, 0, 1.3, 0), box(1.5, 0.6, 1.4, M.glass, 0, 2.2, 1.5), box(1.75, 0.35, 5.3, M.steel, 0, 0.5, 0));
-  const WAGONS = 8, wagonLoads: THREE.Mesh[] = [];
-  for (let k = 0; k < WAGONS; k++) {
-    const z = -4.6 - k * 3.7;
-    train.add(box(1.7, 1.2, 3.4, M.wagon, 0, 1.15, z), box(1.75, 0.3, 3.5, M.steel, 0, 0.5, z));
-    const m = new THREE.Mesh(new THREE.SphereGeometry(1, 8, 5), M.ore); m.scale.set(0.75, 0.45, 1.5); m.position.set(0, 1.7, z); m.castShadow = true;
-    train.add(m); wagonLoads.push(m);
-  }
+  const plant = makePlant(scene);
 
   // ---- machines, kept by id ----------------------------------------------------------------
   const trucks = new Map<number, THREE.Group>(), shovels = new Map<number, THREE.Group>();
-  const cam: Cam = { tx: wx(27), tz: wz(20), yaw: 0.55, pitch: 0.82, dist: 92 };
+  const cam: Cam = { tx: wx(34), tz: wz(24), yaw: 0.3, pitch: 0.8, dist: 150 };
   const ray = new THREE.Raycaster(), v2 = new THREE.Vector2(), v3 = new THREE.Vector3();
 
   /** A cell's top colour: what the ground there is, and what is marked on it. */
   function topColor(p: Pit, i: number, survey: boolean, out: THREE.Color): void {
-    const x = i % NX, y = (i / NX) | 0, h = p.h[i];
+    const x = i % NX, y = (i / NX) | 0, h = p.h[i], kind = blockKind(p, i);
     if (h > 0 || p.fill[i] > 0) out.copy(C.rubble);
-    else if (blockKind(p, i) === 'ore') out.copy(C.ore).lerp(C.oreHi, smooth(x / 1.7, y / 1.7, 7));
+    else if (kind === 'ore') out.copy(C.ore).lerp(C.oreHi, smooth(x / 1.7, y / 1.7, 7));
+    else if (kind === 'coal') out.copy(C.coal).lerp(C.coalHi, smooth(x / 1.3, y / 1.3, 8));
     else if (h < 0) out.copy(C.rock).lerp(C.rockDeep, Math.min(1, -h / DEPTH));
-    else if (p.keep[i] && x >= PLANT.apron.x && x < PLANT.railX) out.copy(C.pad);
+    else if (x >= PLANT.apron.x && x < PLANT.railX && y >= PLANT.apron.y && y < PLANT.apron.y + PLANT.apron.h) out.copy(C.pad);
     else out.copy(C.earth).lerp(C.earth2, smooth(x / 4.5, y / 4.5, 3));
     if (p.traffic[i] > 0 && !(h === 0 && p.keep[i])) out.lerp(C.road, Math.min(0.6, p.traffic[i] / 14));
-    if (survey && blockKind(p, i) !== 'ore') { const n = oreBelow(p, i); if (n >= 0) out.lerp(C.survey, Math.max(0.16, 0.6 - 0.11 * n)); }
-    if (p.plan[i]) out.lerp(C.plan, h === 0 ? 0.32 : blockKind(p, i) === 'ore' ? 0 : 0.1); // the plan shows at the surface; in the pit the rock does
+    if (survey && kind === 'waste') { // what lies under: iron ore in pink, coal in teal
+      const n = oreBelow(p, i), m = oreBelow(p, i, COAL);
+      if (n >= 0 && (m < 0 || n <= m)) out.lerp(C.survey, Math.max(0.16, 0.6 - 0.11 * n)); else if (m >= 0) out.lerp(C.surveyCoal, Math.max(0.16, 0.6 - 0.11 * m));
+    }
+    if (p.plan[i]) out.lerp(C.plan, h === 0 ? 0.32 : kind !== 'waste' ? 0 : 0.1); // the plan shows at the surface; in the pit the rock does
     if (p.dump[i]) out.lerp(C.dump, h > 0 || p.fill[i] > 0 ? 0.1 : 0.4); // a dump is marked where it will grow, not where it has
     out.multiplyScalar(0.97 + 0.06 * hash(x, y, 5));
   }
@@ -313,7 +215,8 @@ export function createView(canvas: HTMLCanvasElement): {
           continue;
         }
         for (let L = hn; L < h; L++) { // one face a bench: the wall shows what it was cut through
-          if (L >= 0) w.copy(C.rubble); else if (p.ore[i * DEPTH - L - 1]) w.copy(C.ore); else w.copy(C.rock).lerp(C.rockDeep, Math.min(1, (-L - 1) / DEPTH));
+          const block = L >= 0 ? -1 : p.ore[i * DEPTH - L - 1];
+          if (L >= 0) w.copy(C.rubble); else if (block === ORE) w.copy(C.ore); else if (block === COAL) w.copy(C.coal).multiplyScalar(1.25); else w.copy(C.rock).lerp(C.rockDeep, Math.min(1, (-L - 1) / DEPTH));
           w.multiplyScalar(0.8 + 0.12 * hash(x * 7 + d, y * 5 + L, 9));
           const y0 = L * BENCH, y1 = y0 + BENCH;
           if (d === 0) quad(x1, y0, z0, x1, y1, z0, x1, y1, z1, x1, y0, z1, 1, 0, 0, w);
@@ -331,9 +234,13 @@ export function createView(canvas: HTMLCanvasElement): {
     }
     // ramps: where trucks have driven between benches, a graded wedge on the lower cell
     w.copy(C.road);
-    for (const key of p.ramps) {
+    shownRamps.clear();
+    let busiest = 0;
+    const use = (key: number): number => { const lo = Math.floor(key / NC), hi = key % NC; return p.h[hi] - p.h[lo] === 1 ? Math.min(p.traffic[lo], p.traffic[hi]) : 0; };
+    for (const key of p.ramps) busiest = Math.max(busiest, use(key));
+    for (const key of p.ramps) if (use(key) >= Math.max(3, busiest * 0.14)) shownRamps.add(key);
+    for (const key of shownRamps) {
       const lo = Math.floor(key / NC), hi = key % NC;
-      if (p.h[hi] - p.h[lo] !== 1) continue;
       const lx = lo % NX, ly = (lo / NX) | 0, ux = hi % NX - lx, uz = ((hi / NX) | 0) - ly;
       if (Math.abs(ux) + Math.abs(uz) !== 1) continue;
       const mx = wx(lx) + CELL / 2, mz = wz(ly) + CELL / 2, y0 = p.h[lo] * BENCH + 0.02, y1 = p.h[hi] * BENCH, half = CELL / 2;
@@ -349,13 +256,7 @@ export function createView(canvas: HTMLCanvasElement): {
     g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
     g.computeBoundingSphere();
     ground.geometry.dispose(); ground.geometry = g;
-    // shrubs only where the ground is still as it was
-    for (let k = 0; k < SHRUBS; k++) {
-      const s = shrubAt[k], i = s.i, gone = p.h[i] !== 0 || p.plan[i] || p.dump[i] || p.keep[i] || p.traffic[i] > 0 || p.fill[i] > 0 || blockKind(p, i) === 'ore';
-      mtx.makeScale(gone ? 0 : s.s, gone ? 0 : s.s * 0.55, gone ? 0 : s.s).setPosition(s.x, 0.08, s.z);
-      shrubs.setMatrixAt(k, mtx);
-    }
-    shrubs.instanceMatrix.needsUpdate = true;
+    plantOut(p);
   }
 
   function rebuildOverlay(p: Pit, f: ViewFrame): void {
@@ -388,7 +289,7 @@ export function createView(canvas: HTMLCanvasElement): {
       const nx = x + DX4[d], ny = y + DY4[d];
       if (!inGrid(nx, ny)) continue;
       const n = cell(nx, ny);
-      if (p.h[n] - p.h[i] !== 1 || !p.ramps.has(i * NC + n)) continue;
+      if (p.h[n] - p.h[i] !== 1 || !shownRamps.has(i * NC + n)) continue;
       const along = (X - mx) * DX4[d] + (Z - mz) * DY4[d], side = Math.abs((Z - mz) * DX4[d] - (X - mx) * DY4[d]);
       if (side <= RAMP_HALF && along > -RAMP_BACK) top = Math.max(top, base + Math.min(1, (along + RAMP_BACK) / (RAMP_BACK + CELL / 2)) * BENCH);
     }
@@ -416,11 +317,11 @@ export function createView(canvas: HTMLCanvasElement): {
     place(tr, g.position);
     let want = tr.ang;
     const sh = tr.st === 'atShovel' ? p.shovels.find(o => o.id === tr.tgt) : undefined;
-    if (sh) want = sh.ang + Math.PI; else if (tr.st === 'atCrusher') want = Math.PI;
+    if (sh) want = sh.ang + Math.PI; else if (tr.st === 'atCrusher' || tr.st === 'atMill') want = Math.PI;
     const ang = turn(g, want, 0.22); // the heading eases round a corner
-    if (sh) { const k = sh.queue.indexOf(tr.id); g.position.x += -Math.sin(sh.ang) * 1.5 - Math.cos(sh.ang) * k * 2.5; g.position.z += Math.cos(sh.ang) * 1.5 - Math.sin(sh.ang) * k * 2.5; }
-    else if (tr.st === 'atCrusher') { const k = Math.max(0, p.tipQueue.indexOf(tr.id)); g.position.x -= k * 2.6; g.position.z += k ? 1.2 : 0; }
-    else if (tr.path.length) { g.position.x += -Math.sin(ang) * 0.55; g.position.z += Math.cos(ang) * 0.55; } // keep right
+    if (sh) { const k = sh.queue.indexOf(tr.id); g.position.x += -Math.sin(sh.ang) * 1.9 - Math.cos(sh.ang) * k * 3.3; g.position.z += Math.cos(sh.ang) * 1.9 - Math.sin(sh.ang) * k * 3.3; }
+    else if (tr.st === 'atCrusher' || tr.st === 'atMill') { const k = Math.max(0, (tr.st === 'atMill' ? p.coalQueue : p.tipQueue).indexOf(tr.id)); g.position.x -= k * 3.4; g.position.z += k ? 1.3 : 0; }
+    else if (tr.path.length) { g.position.x += -Math.sin(ang) * 0.7; g.position.z += Math.cos(ang) * 0.7; } // keep right
     g.rotation.y = -ang;
     // on a ramp the truck leans with it: the ground a little ahead against a little behind
     const here = settle(p, g), bx = Math.floor(g.position.x / CELL + NX / 2), by = Math.floor(g.position.z / CELL + NY / 2), cellBase = inGrid(bx, by) ? p.h[cell(bx, by)] * BENCH : 0;
@@ -430,11 +331,13 @@ export function createView(canvas: HTMLCanvasElement): {
     (g.userData.tray as THREE.Group).rotation.z = tr.tip * 0.9;
     const load = g.userData.load as THREE.Mesh;
     load.visible = tr.load !== null && tr.tip < 0.8;
-    if (tr.load) load.material = tr.load === 'ore' ? M.ore : M.waste;
+    if (tr.load) load.material = tr.load === 'ore' ? M.ore : tr.load === 'coal' ? M.coal : M.waste;
+    (g.userData.beacon as THREE.Mesh).visible = (p.t * 1.6 + tr.id * 0.37) % 1 < 0.5;
   }
 
   function syncShovel(p: Pit, sh: Shovel, g: THREE.Group, f: ViewFrame): void {
-    place(sh, g.position); settle(p, g);
+    place(sh, g.position); g.position.x += Math.sin(sh.ang) * 0.45; g.position.z -= Math.cos(sh.ang) * 0.45; settle(p, g);
+    (g.userData.beacon as THREE.Mesh).visible = sh.st === 'loading' && (p.t * 1.6 + sh.id * 0.37) % 1 < 0.5;
     g.rotation.y = -turn(g, sh.ang, 0.12);
     const top = g.userData.top as THREE.Group, boom = g.userData.boom as THREE.Group, stick = g.userData.stick as THREE.Group;
     if (sh.st === 'loading') { // three passes a truck: dig at the face, swing to the truck, tip
@@ -467,33 +370,27 @@ export function createView(canvas: HTMLCanvasElement): {
       const slot = Math.floor(p.t / DUST_EVERY);
       if (slot !== puffSlot) {
         puffSlot = slot;
-        for (const tr of p.trucks) if (tr.path.length && tr.st !== 'atShovel' && tr.st !== 'atCrusher') {
-          const g = trucks.get(tr.id)!;
-          puffs[puffN++ % DUST] = { x: g.position.x - Math.cos(tr.ang) * 1.1 + (hash(slot, tr.id, 41) - 0.5) * 0.8, y: g.position.y + 0.3, z: g.position.z - Math.sin(tr.ang) * 1.1 + (hash(slot, tr.id, 42) - 0.5) * 0.8, t: p.t };
+        const puff = (x: number, y: number, z: number, big: number, n: number): void => { puffs[puffN++ % DUST] = { x: x + (hash(slot, n, 41) - 0.5) * 0.8, y, z: z + (hash(slot, n, 42) - 0.5) * 0.8, t: p.t, big }; };
+        for (const tr of p.trucks) {
+          const g = trucks.get(tr.id)!, moving = tr.path.length && tr.st !== 'atShovel' && tr.st !== 'atCrusher' && tr.st !== 'atMill';
+          if (moving) puff(g.position.x - Math.cos(tr.ang) * 1.3, g.position.y + 0.3, g.position.z - Math.sin(tr.ang) * 1.3, 1, tr.id);
+          else if (tr.tip > 0.4 && tr.load) { const a = (g.userData.ang as number | undefined) ?? tr.ang; puff(g.position.x - Math.cos(a) * 2.4, g.position.y + 0.6, g.position.z - Math.sin(a) * 2.4, 1.7, tr.id); } // the load going over the edge
         }
+        for (const sh of p.shovels) if (sh.st === 'loading' && sh.tgt >= 0 && (sh.t / f.loadTime * 3) % 1 < 0.4) puff(wx(sh.tgt % NX) + CELL / 2, p.h[sh.tgt] * BENCH + 0.3, wz((sh.tgt / NX) | 0) + CELL / 2, 1.4, 1000 + sh.id); // the bucket biting the face
       }
       for (let n = 0; n < DUST; n++) {
-        const pf = puffs[n], u = pf ? (p.t - pf.t) / DUST_LIFE : 1, sc = u >= 1 || u < 0 ? 0 : (0.5 + 2.1 * u) * Math.sqrt(1 - u);
+        const pf = puffs[n], u = pf ? (p.t - pf.t) / DUST_LIFE : 1, sc = u >= 1 || u < 0 ? 0 : (0.5 + 2.1 * u) * Math.sqrt(1 - u) * (pf ? pf.big : 1);
         mtx.makeScale(sc, sc * 0.7, sc).setPosition(pf ? pf.x : 0, pf ? pf.y + u * 1.3 : -50, pf ? pf.z : 0);
         dust.setMatrixAt(n, mtx);
       }
       dust.instanceMatrix.needsUpdate = true;
-      const k = Math.max(0.12, Math.min(1, p.stock / f.stockCapacity) ** 0.45);
-      pile.scale.setScalar(k); pile.position.set(sx, 1.7 * k, sz); pile.visible = p.stock > 0;
-      const fullness = Math.min(1, p.hopper / f.hopperCapacity), crushing = p.hopper > 0 && p.stock < f.stockCapacity;
-      hopperOre.visible = p.hopper > 0; hopperOre.scale.set(1, 0.2 + 0.4 * fullness, 1);
-      feederRun.run(p.t, crushing); productRun.run(p.t, crushing); reclaimRun.run(p.t, p.train.st === 'loading' && p.stock > 0);
-      // the train pulls in from the north, loads under the bin, and leaves to the south
-      const tn = p.train, travel = 150, ease = (u: number): number => u * u * (3 - 2 * u);
-      train.visible = tn.st !== 'away';
-      const off = tn.st === 'in' ? -travel * (1 - ease(Math.min(1, tn.t / f.trainTravel))) : tn.st === 'out' ? travel * ease(Math.min(1, tn.t / f.trainTravel)) ** 1.2 : 0;
-      const filled = tn.load / f.trainCapacity * WAGONS;
-      train.position.set(railWX, 0.3, sz + 4.6 + Math.min(WAGONS - 1, Math.floor(filled)) * 3.7 * (tn.st === 'loading' ? 1 : tn.st === 'out' ? 1 : 0) + off);
-      wagonLoads.forEach((m, n) => { m.visible = n < Math.ceil(filled - 0.001); });
+      plant.sync(p, f);
+      clouds.forEach((g, k) => { g.position.x = ((g.userData.x as number) + f.time * (2 + k % 3) + 1300) % 2600 - 1300; });
       const cp = Math.cos(cam.pitch);
       camera.position.set(cam.tx + cam.dist * cp * Math.sin(cam.yaw), cam.dist * Math.sin(cam.pitch), cam.tz + cam.dist * cp * Math.cos(cam.yaw));
       camera.lookAt(cam.tx, 0, cam.tz);
-      sun.target.position.set(cam.tx * 0.3, 0, cam.tz * 0.3);
+      const grid = SHADOW * 2 / 4096 * 8; // the light moves in steps, so shadow edges do not crawl
+      sun.target.position.set(Math.round(cam.tx / grid) * grid, 0, Math.round(cam.tz / grid) * grid); sun.position.copy(sun.target.position).add(SUN);
     },
     render() { renderer.render(scene, camera); },
     pick(ndcX, ndcY) {

@@ -1,0 +1,28 @@
+// Where the mine's cells sit in the 3D world.
+
+import { NX, NY } from '../pit/terrain';
+
+/** A cell's width and a bench's height, in world units. */
+export const CELL = 3, BENCH = 1.4;
+/** World x of a cell column's west edge, and world z of a row's north edge. Fractions of a cell work too. */
+export const wx = (x: number): number => (x - NX / 2) * CELL, wz = (y: number): number => (y - NY / 2) * CELL;
+
+/** What the view needs each frame besides the mine itself: the time, what the player is pointing at, and the sizes the config sets. */
+export interface ViewFrame {
+  /** Seconds, for animation. */
+  time: number;
+  /** Show the orebody and the coal seam under the ground. */
+  survey: boolean;
+  /** The cell under the mouse, or -1. */
+  hover: number;
+  /** A box being dragged, in cells, and what it will do. */
+  box: { x0: number; y0: number; x1: number; y1: number; kind: 'dig' | 'dump' | 'erase' } | null;
+  loadTime: number;
+  hopperSize: number;
+  yardSize: number;
+  trainSize: number;
+  trainTravel: number;
+  conveyorTime: number;
+  coalBunker: number;
+  steelYard: number;
+}
