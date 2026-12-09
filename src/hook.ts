@@ -33,9 +33,19 @@ export interface Clock {
   now(): number;
 }
 
+/** The hook the game-forge playtest reads, as window.__game: the mine in plain numbers, and keys to press by name. */
+export interface ForgeHook {
+  readonly ready: boolean;
+  /** A small summary of the game now: plain numbers, safe to write into a report. */
+  snapshot(): Record<string, unknown>;
+  /** Presses a key (a KeyboardEvent.code, such as 'Digit4') and runs one drawn step. */
+  act(name: string, args?: unknown): void;
+}
+
 declare global {
   interface Window {
     game?: GameHook;
+    __game?: ForgeHook;
     GAME_CLOCK?: Clock;
     GAME_AUDIO?: AudioContext;
   }

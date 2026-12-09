@@ -114,3 +114,4 @@ Running costs ($ per second, charged whether busy or idle: an idle machine bleed
 - `ship_bonus_share`: the bonus for loading a ship in time, as a share of what its cargo sells for at the usual price; `ship_steel_share`: a steel ship (every third, once there is a mill) wants this share of an ore ship's loads
 - `quarter_days`: days in a quarter: a results report is shown at the end of each. `report_strong_margin`, `report_sound_margin`: the operating margin (profit over revenue) at which the report calls a quarter strong or sound
 - `autosave_seconds`: seconds of play between automatic saves of the mine in the browser
+- `cash_float_min`: the smallest jump in cash, in $, that floats up beside the CASH readout. $9,000 shows a sale of one load ($10,000 at the benchmark price), every purchase and every repair, and leaves out the services and fuel that come every few seconds with a big fleet

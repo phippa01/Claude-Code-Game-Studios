@@ -3,8 +3,24 @@
 /** The logical size: the game draws in these units at any window size. */
 export const W = 1280, H = 720;
 const PIXEL = false;
-/** The game's type. */
-export const FONT = '"Trebuchet MS", "Segoe UI", Verdana, sans-serif';
+import bodyRegular from '@fontsource/barlow/files/barlow-latin-500-normal.woff2';
+import bodyBold from '@fontsource/barlow/files/barlow-latin-700-normal.woff2';
+import displayBold from '@fontsource/barlow-condensed/files/barlow-condensed-latin-700-normal.woff2';
+
+/** The game's type, bundled so it looks the same on every machine (design/art/art-bible.md, Typography). */
+export const FONT = 'Barlow, "Segoe UI", sans-serif';
+/** The display type: titles and big numbers, bold at DISPLAY_SIZE and up. */
+export const DISPLAY = '"Barlow Condensed", Barlow, sans-serif';
+/** From this size, bold text is set in the display type. */
+export const DISPLAY_SIZE = 22;
+// The medium cut stands in for the regular weight: thin strokes break up at small sizes on a dark screen.
+for (const [family, url, weight] of [['Barlow', bodyRegular, '400'], ['Barlow', bodyBold, '700'], ['Barlow Condensed', displayBold, '700']]) {
+  const face = new FontFace(family, `url(${url})`, { weight });
+  document.fonts.add(face);
+  face.load().catch(() => { /* the fallback type in FONT is drawn instead */ });
+}
+/** The canvas font for a size and weight: bold text from DISPLAY_SIZE up is display type. */
+const fontFor = (size: number, bold: boolean): string => `${bold ? 'bold ' : ''}${size}px ${bold && size >= DISPLAY_SIZE ? DISPLAY : FONT}`;
 
 /** Anything a canvas can fill or stroke with. */
 export type Paint = string | CanvasGradient | CanvasPattern;
@@ -28,10 +44,10 @@ export function fit(): void {
 addEventListener('resize', fit); fit();
 export function clear(c: string): void { ctx.fillStyle = c; ctx.fillRect(0, 0, W, H); }
 export function text(s: string, x: number, y: number, size: number, c: string, align: CanvasTextAlign = 'center', bold = false): void {
-  ctx.fillStyle = c; ctx.font = `${bold ? 'bold ' : ''}${size}px ${FONT}`; ctx.textAlign = align;
+  ctx.fillStyle = c; ctx.font = fontFor(size, bold); ctx.textAlign = align;
   ctx.textBaseline = 'middle'; ctx.fillText(s, x, y);
 }
-export function textW(s: string, size: number, bold = false): number { ctx.font = `${bold ? 'bold ' : ''}${size}px ${FONT}`; return ctx.measureText(s).width; }
+export function textW(s: string, size: number, bold = false): number { ctx.font = fontFor(size, bold); return ctx.measureText(s).width; }
 
 // ---- Drawing helpers ------------------------------------------------------------------
 export function poly(pts: number[][], fill?: Paint | null, stroke?: Paint | null, lw = 1): void {

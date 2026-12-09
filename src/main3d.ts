@@ -59,6 +59,16 @@ const ui = {
   /** The id of the shovel, truck or drill rig the player has selected, or -1; its card, and the card's button. */
   sel: -1, selRect: null as Rect | null, selBtn: null as Rect | null,
   msg: '', msgT: 0,
+  /** The toast's tone: news, or a refusal (red, and it shakes). */
+  msgBad: false,
+  /** The cash readout, counting toward the real figure; and the cash a step ago, to see jumps. */
+  cashShown: 0, cashWas: 0,
+  /** Gains and costs floating up from the cash readout: the amount, and seconds left. */
+  floats: [] as { v: number; t: number }[],
+  /** Seconds the open panel has been open, for its ease-in; and which panel that was. */
+  panelAge: 0, panelWas: null as Panel | null,
+  /** The toolbar button pressed last, and seconds its press shows for. */
+  pressedK: '', pressedT: 0,
   /** A camera drag in progress: which button, where it began, and the camera then. */
   drag: null as { b: number; x: number; y: number; yaw: number; pitch: number; tx: number; tz: number } | null,
   soundT: 0,
@@ -67,7 +77,9 @@ const ui = {
   /** How hard the view is shaking from a blast, 1 down to 0. */
   shake: 0,
 };
-const say = (m: string): void => { ui.msg = m; ui.msgT = 3; };
+const say = (m: string, bad = false): void => { ui.msg = m; ui.msgT = 3; ui.msgBad = bad; };
+/** Tells the player why something was refused: a red toast that shakes, and the refusal sound. */
+const refuse = (why: string): void => { say(why, true); sfx.nope(); };
 
 // ---- Saving ---------------------------------------------------------------------------------
 /** Where the mine is kept in this browser. Pictures and checks (?demo, ?show, ?nosave) neither read nor write it. */
@@ -128,13 +140,14 @@ const overUI = (x: number, y: number): boolean => y < BAR_H || y > TB_Y - 4 || i
 
 // ---- What the player does -------------------------------------------------------------------
 function press(k: string): void {
+  ui.pressedK = k; ui.pressedT = PRESS_SHOW;
   let why = '';
   if (k === 'dig' || k === 'dump' || k === 'erase') { ui.tool = ui.tool === k ? null : k; ui.box = null; return; }
   if (k === 'plant' || k === 'fleet' || k === 'market') { ui.panel = ui.panel === k ? null : k; return; }
   if (k === 'shovel') why = buyShovel(pit, cfg);
   else if (k === 'truck') why = buyTruck(pit, cfg);
-  else if (k === 'blast') { why = blast(pit, cfg); if (why) { say(why); sfx.nope(); } return; } // the blast is heard when the mine reports it
-  if (why) { say(why); sfx.nope(); } else sfx.place();
+  else if (k === 'blast') { why = blast(pit, cfg); if (why) refuse(why); return; } // the blast is heard when the mine reports it
+  if (why) refuse(why); else sfx.place();
 }
 function applyBox(): void {
   const b = ui.box; ui.box = null;
@@ -146,7 +159,7 @@ function applyBox(): void {
     const r = b.kind === 'dig' ? markDig(pit, i, true) : b.kind === 'dump' ? markDump(pit, i, true) : markDig(pit, i, false) + markDump(pit, i, false);
     if (r) why = r; else done++;
   }
-  if (!done && why) { say(why); sfx.nope(); } else if (done) sfx.belt();
+  if (!done && why) refuse(why); else if (done) sfx.belt();
 }
 const pickAt = (x: number, y: number): number => view.pick(x / W * 2 - 1, 1 - y / H * 2);
 
@@ -216,7 +229,7 @@ function selectNext(): void {
 /** Sends the selected machine to the area a cell is in, or back to automatic with -1. */
 function sendSelected(i: number): void {
   const why = sendTo(pit, ui.sel, i);
-  if (why) { say(why); sfx.nope(); } else sfx.place();
+  if (why) refuse(why); else sfx.place();
 }
 /** The card for the selected machine: what it is doing, where it is sent, and how to send it. */
 function drawSelection(): void {
@@ -257,7 +270,7 @@ const PLANT_ROWS: { k: PlantKey; key: string; name: string }[] = [
 /** Pays for a stage's next level, or builds the steel mill. */
 function plantBuy(k: PlantKey): void {
   const why = k === 'mill' ? buildMill(pit, cfg) : upgrade(pit, cfg, k);
-  if (why) { say(why); sfx.nope(); } else { sfx.place(); sfx.order(); }
+  if (why) refuse(why); else { sfx.place(); sfx.order(); }
 }
 /** What a row of the plant panel says: what the stage does now, what the next level makes it, and what holds it back. */
 function plantRow(k: PlantKey): { level: string; now: string; next: string; warn: string; cost: number } {
@@ -333,7 +346,7 @@ function panelBtn(x: number, y: number, w: number, label: string, sub: string, o
 }
 /** Does something the rules may refuse, and says why not when they do. */
 function attempt(why: string, sold = false): void {
-  if (why) { say(why); sfx.nope(); } else if (sold) sfx.refund(); else sfx.place();
+  if (why) refuse(why); else if (sold) sfx.refund(); else sfx.place();
 }
 const toggleHold = (): void => { pit.hold = !pit.hold; sfx.place(); };
 const cutoffBy = (d: number): void => { setCutoff(pit, cfg, pit.cutoff + d); sfx.belt(); };
@@ -520,7 +533,31 @@ function updatePlay(dt: number): void {
   ui.soundT -= dt;
   if (ui.shake > 0) ui.shake = Math.max(0, ui.shake - dt * 1.1);
   if (ui.msgT > 0) ui.msgT -= dt;
+  feel(dt);
 }
+/** Seconds a toolbar press shows; seconds a panel takes to ease in; seconds a gain or cost floats. */
+const PRESS_SHOW = 0.15, PANEL_EASE = 0.18, FLOAT_LIFE = 1.6;
+/** Moves the readouts on: the cash counts toward the real figure, jumps float up, panels ease in. */
+function feel(dt: number): void {
+  const jump = pit.money - ui.cashWas;
+  if (Math.abs(jump) >= tune.cash_float_min) {
+    const last = ui.floats[ui.floats.length - 1];
+    if (last && last.t > FLOAT_LIFE - 0.4 && Math.sign(last.v) === Math.sign(jump)) last.v += jump; // a burst of sales is one figure
+    else ui.floats.push({ v: jump, t: FLOAT_LIFE });
+    if (ui.floats.length > 3) ui.floats.shift();
+  }
+  ui.cashWas = pit.money;
+  for (const f of ui.floats) f.t -= dt;
+  ui.floats = ui.floats.filter(f => f.t > 0);
+  // the readout covers most of the gap each step: a sale ticks up over about a third of a second
+  ui.cashShown += (pit.money - ui.cashShown) * Math.min(1, dt * 9);
+  if (Math.abs(pit.money - ui.cashShown) < 1) ui.cashShown = pit.money;
+  if (ui.panel !== ui.panelWas) { ui.panelWas = ui.panel; ui.panelAge = 0; }
+  ui.panelAge += dt;
+  if (ui.pressedT > 0) ui.pressedT -= dt;
+}
+/** Eases from 0 to 1, fast at first: for things arriving. */
+const easeOut = (u: number): number => 1 - (1 - Math.min(1, Math.max(0, u))) ** 3;
 
 // ---- The guide ------------------------------------------------------------------------------
 let outcrop: { seed: Pit['ore']; x: number; y: number; kx: number; ky: number } | null = null;
@@ -698,7 +735,14 @@ function drawHUD(t: number): void {
   ctx.fillStyle = 'rgba(22,17,13,0.94)'; ctx.fillRect(0, 0, W, BAR_H);
   hazard(0, BAR_H - 4, W, 4);
   text(pit.money < 0 ? 'CASH (OVERDRAWN)' : 'CASH', 22, 15, 13, '#b9a98f', 'left', true);
-  text(fmtCash(pit.money), 22, 35, 26, pit.money < 0 ? '#ff6a52' : '#7ef08a', 'left', true);
+  text(fmtCash(ui.cashShown), 22, 35, 26, pit.money < 0 ? '#ff6a52' : '#7ef08a', 'left', true);
+  const cashEnd = 22 + textW(fmtCash(ui.cashShown), 26, true) + 10;
+  for (const f of ui.floats) { // gains rise from the readout in green, costs in orange
+    const u = 1 - f.t / FLOAT_LIFE;
+    ctx.globalAlpha = Math.min(1, f.t * 2.5);
+    text(`${f.v > 0 ? '+' : '−'}${fmtCash(Math.abs(f.v))}`, cashEnd, 36 - easeOut(u) * 14, 15, f.v > 0 ? '#7ef08a' : '#ffb38f', 'left', true);
+    ctx.globalAlpha = 1;
+  }
   const inc = incomePerMinute(pit.inc, pit.t), cst = upkeep(pit, cfg) * 60 + carePerMinute(pit), net = inc - cst;
   text('PROFIT / MIN', 200, 15, 13, '#b9a98f', 'left', true);
   text(`${net >= 0 ? '+' : ''}${fmtCash(net)}`, 200, 35, 22, net >= 0 ? '#7ef08a' : '#ff8a6a', 'left', true);
@@ -755,8 +799,9 @@ function drawHUD(t: number): void {
     ctx.globalAlpha = Math.min(1, ui.msgT * 2);
     const tw = textW(ui.msg, 16, true) + 28;
     const my = Math.min(ui.panel && ui.panelRect ? ui.panelRect.y : TB_Y - 32, ui.selRect ? ui.selRect.y : H) - 40; // clear of the panel and of the machine's card
-    rrect((W - tw) / 2, my, tw, 30, 4, 'rgba(40,14,10,0.92)', '#ff6a52', 1);
-    text(ui.msg, W / 2, my + 15, 16, '#ffd9cf', 'center', true);
+    const age = 3 - ui.msgT, dx = ui.msgBad && age < 0.3 ? Math.sin(age * 60) * 6 * (1 - age / 0.3) : 0; // a refusal shakes its head
+    rrect((W - tw) / 2 + dx, my, tw, 30, 4, ui.msgBad ? 'rgba(40,14,10,0.92)' : 'rgba(18,14,10,0.94)', ui.msgBad ? '#ff6a52' : '#f2c21b', ui.msgBad ? 1.5 : 1);
+    text(ui.msg, W / 2 + dx, my + 15, 16, ui.msgBad ? '#ffd9cf' : '#f6ecd8', 'center', true);
     ctx.globalAlpha = 1;
   }
   // what is under the mouse
@@ -767,7 +812,10 @@ function drawHUD(t: number): void {
     rrect(x, y, tw, th, 5, 'rgba(18,14,10,0.95)', '#4a3d2e', 1);
     lines.forEach((l, i) => text(l, x + 11, y + 16 + i * 20, i ? 14 : 15, i === 0 ? '#f2c21b' : /BROKEN DOWN|OUT OF FUEL|WAITING|QUEUING|MARKED TO DIG, waiting|IRON ORE|COAL$|FULL|RUNNING|^click| · click it /.test(l) ? (l.includes('IRON ORE') ? '#c9b6ff' : l.endsWith('COAL') ? '#8fe6dd' : l.startsWith('RUNNING') ? '#7ef08a' : l.startsWith('click') || l.includes(' · click it ') ? '#a99c86' : '#ff9a7a') : '#efe4d0', 'left', i === 0));
   }
+  const ease = easeOut(ui.panelAge / PANEL_EASE);
+  ctx.save(); ctx.globalAlpha = ease; ctx.translate(0, (1 - ease) * 14); // drawn lower, then in place: the buttons work where they settle
   if (ui.panel === 'plant') drawPlantPanel(); else if (ui.panel === 'fleet') drawFleetPanel(); else if (ui.panel === 'market') drawMarketPanel(); else ui.panelRect = null;
+  ctx.restore();
   drawSelection();
   // the toolbar
   ctx.fillStyle = 'rgba(22,17,13,0.95)'; ctx.fillRect(0, TB_Y, W, TB_H);
@@ -777,7 +825,8 @@ function drawHUD(t: number): void {
   for (const r of buttonRects()) {
     const b = BUTTONS[r.n], sel = ui.tool === r.k || r.k === ui.panel, ready = r.k === 'blast' && pit.holeN > 0, glowing = (ui.guide && g.tool === r.k && !sel) || ready;
     const glow = glowing ? 0.5 + Math.sin(t * 6) * 0.5 : 0;
-    rrect(r.x, r.y, r.w, r.h, 5, sel ? '#4a3c22' : ready ? '#3a2412' : '#2b241d', sel ? '#f2c21b' : glowing ? `rgba(${ready ? '255,138,42' : '242,194,27'},${0.3 + glow * 0.7})` : '#4a3d2e', sel || glowing ? 2.5 : 1);
+    const hot = mouse.over && inRect(r, mouse.x, mouse.y), pushed = ui.pressedT > 0 && ui.pressedK === r.k;
+    rrect(r.x, r.y + (pushed ? 2 : 0), r.w, r.h, 5, pushed ? '#5a4826' : sel ? '#4a3c22' : ready ? '#3a2412' : hot ? '#3a3026' : '#2b241d', sel ? '#f2c21b' : glowing ? `rgba(${ready ? '255,138,42' : '242,194,27'},${0.3 + glow * 0.7})` : '#4a3d2e', sel || glowing ? 2.5 : 1);
     icon(r.k, r.x + 27, r.y + r.h / 2 + 2);
     text(`${r.n + 1}`, r.x + 7, r.y + 11, 13, '#f2c21b', 'left', true);
     text(b.name, r.x + 52, r.y + 20, 13, '#f6ecd8', 'left', true);
@@ -802,7 +851,7 @@ function titleScene(): void {
 /** Opens a mine: the saved one when it is given, a new one otherwise. */
 function start(saved: Pit | null = null): void {
   pit = saved ?? newPit(cfg, seedFrom(CONFIG.seed));
-  ui.saveT = 0; resume = null;
+  ui.saveT = 0; resume = null; ui.cashShown = ui.cashWas = pit.money; ui.floats = [];
   ui.tool = null; ui.box = null; ui.survey = false; ui.surveySeen = !!saved; ui.careSeen = !!saved; ui.speed = 1; ui.msgT = 0; ui.drag = null; ui.panel = null; ui.sel = -1; // a mine carried on has been through these lessons
   actions.length = 0;
   // the opening view: from the south, the ore on the left and the plant on the right
@@ -966,6 +1015,12 @@ install({
     if (draw) drawFrame();
   },
 });
+// The game-forge playtest's view of the mine: a few plain numbers, and keys pressed by name.
+window.__game = {
+  ready: true,
+  snapshot: () => ({ scene, day: dayOf(pit.t, tune), money: Math.round(pit.money), contract: contractNow(pit, cfg).title, shovels: pit.shovels.length, trucks: pit.trucks.length, shipped: pit.shipped, dayCycle }),
+  act: (name: string) => { hit.add(name); window.game!.step(1, true); },
+};
 
 if (params.get('scene') === 'play' || params.get('demo') || params.get('show')) start(); else { resume = readSave(); titleScene(); }
 last = clock.now();

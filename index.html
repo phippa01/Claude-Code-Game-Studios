@@ -4,16 +4,33 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Ironridge Mining Co.</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23221a12'/%3E%3Cpath d='M4 24h24l-6-9-3 4-4-8z' fill='%23f2c21b'/%3E%3Crect x='4' y='26' width='24' height='2' fill='%23b4532a'/%3E%3C/svg%3E">
 <style>
   html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
-  body { font-variant-numeric: tabular-nums; }
+  body { font-family: Barlow, sans-serif; font-variant-numeric: tabular-nums; }
   canvas { display: block; margin: 0 auto; cursor: crosshair; }
   /* The 3D view sits under the game canvas, which draws the panels and takes the mouse. */
   #view { position: absolute; left: 50%; top: 0; transform: translateX(-50%); }
   #game { position: relative; background: transparent; }
+  /* A phone held upright shows the game as a thin strip: say so, and how to see it properly. */
+  #upright { display: none; }
+  @media (orientation: portrait) and (max-width: 1100px) {
+    #upright { display: flex; position: fixed; inset: 0; z-index: 2; flex-direction: column; justify-content: center; gap: 18px;
+      padding: 32px max(28px, env(safe-area-inset-left)); background: rgba(22, 17, 13, 0.96); color: #f6ecd8; text-align: center; }
+    #upright h1 { margin: 0; font: 700 34px/1.1 "Barlow Condensed", Barlow, sans-serif; color: #f2c21b; }
+    #upright p { margin: 0; font: 500 18px/1.45 Barlow, sans-serif; }
+    #upright .stripe { height: 6px; background: repeating-linear-gradient(-45deg, #f2c21b 0 10px, #16110d 10px 20px); }
+    #upright .hint { color: #b9a98f; font-size: 15px; }
+  }
 </style>
 </head>
 <body>
+<div id="upright" role="note">
+  <h1>Ironridge Mining Co.</h1>
+  <div class="stripe"></div>
+  <p>This mine is built for a computer: a mouse, a keyboard and a wide screen.</p>
+  <p class="hint">Turn your phone sideways to look around the mine, or open this link on a computer to play it.</p>
+</div>
 <canvas id="view"></canvas>
 <canvas id="game"></canvas>
 <script type="module" src="./src/main3d.ts"></script>
