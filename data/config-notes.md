@@ -48,3 +48,28 @@ Running costs ($ per second, charged whether busy or idle: an idle machine bleed
 
 ---- Camera ------------------------------------------------------------------------
 - `pan_speed`: screen px/s with WASD or arrows
+
+## The 3D pit (src/pit/)
+
+- `pit_start_money`: $ at the start of a run
+- `price_ore_t`: $ per tonne of ore on the train
+- `truck_payload_t`: tonnes in one truckload; a load of ore is worth payload x price
+- `cost_shovel`, `cost_haul_truck`: $ to buy; `sell_back`: share of the price returned on selling
+- `upkeep_shovel`, `upkeep_haul_truck`, `upkeep_plant`: $ per second, working or not
+- `block_loads`: truckloads in one block of ground (one cell, one bench)
+- `shovel_load_time`: s for a shovel to load one truck; `shovel_speed`: cells/s when it moves
+- `haul_speed`: cells/s for an empty truck on the flat
+- `haul_loaded_factor`, `haul_uphill_factor`, `haul_downhill_factor`: how many times longer a cell takes loaded, uphill, downhill
+- `haul_dump_time`: s to tip a load
+- `haul_reroute_wait`: s a truck queues at a shovel before it looks for a quicker one
+- `dump_max_height`: lifts a waste dump can rise above the ground
+- `plant_hopper`: loads the ROM crusher's hopper holds; `plant_rate`: loads crushed per second
+- `stockpile_capacity`: loads the stockpile holds before the crusher stops
+- `train_interval`: s between trains; `train_travel`: s to pull in or out
+- `train_capacity`: loads a train takes; `train_load_rate`: loads/s; `train_wait`: s it waits at an empty stockpile
+- `contractN_loads`, `contractN_reward`: loads to ship and the $ bonus
+- `game_speed_max`: the fastest game speed, times normal
+- `cam_dist_min`, `cam_dist_max`: how close and how far the 3D camera zooms, in metres-ish world units
+- `cam_pan_speed`: world units/s the 3D view moves on WASD at the opening zoom
+- `demo_trucks`, `demo_seconds`: the trucks the ready-made mine has (`?demo=1`, and behind the title), and how long `?demo=1` has run when it opens
+- `title_seconds`: how long the mine behind the title has been working when the page opens
