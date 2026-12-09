@@ -12,6 +12,7 @@ After play: whats next for the development?  this doesnt feel very realistic? i 
 Chosen: 3D plus a real pit (ground that gets deeper in benches as you dig, ramps for trucks, waste rock to move). Least realistic today: the look, the mining itself, how things move.
 After play: add coal and the steel mill in 3D. Can you also improve the 3d graphics further. And also include conveyors that bring the ore from the rom crusher to the train load out. Also include the ability to upgrade the size of the rom crusher and trainload out and the stock yards
 After play: Can there be a an ability to select the excavotr and trucks to redirect them to different mining areas
+After a review of ten suggested improvements (ore grade and blending; a moving market; drill and blast; breakdowns, fuel and maintenance; equipment choices; a longer game with saving; smooth terrain; real machine models; cinematic lighting; life and atmosphere): do them all but in the order you believe is appropriate
 
 **Pitch:** Strike iron and coal on a rusty ridge, dig the first ore by hand, then run haul trucks, a crusher and a steel mill that turn rock into steel plates and cash on their own. *(inferred (strong))*
 
@@ -69,6 +70,7 @@ Minutes 0–3 easy (hand mining, drills). Minutes 3–6 the crusher and trucks a
 - [x] Better 3D: detailed trucks, shovels and train, mesas, gum trees, rocks and clouds, mill smoke and furnace glow, flashing beacons, dust at the face and the tip *(you said: improve the 3d graphics further)*
 - [x] A four-job guide: the third job adds a plant upgrade, the fourth is MAKE STEEL
 - [x] Select a shovel or a haul truck (click it, or Tab) and click a marked dig area to send it there; X hands it back to automatic. A sent shovel digs there while there is anything to dig; a sent truck is loaded by the shovels there; with nothing to do there, either works elsewhere until there is *(you said: select the excavator and trucks to redirect them to different mining areas)*
+- [x] Smooth terrain: pit walls slope, a berm runs along the rim and the dumps, tipped waste rests at a gentler angle, haul roads climb graded ramps, and roads and ore fade into the ground *(you said: do them all — improvement 7, smooth terrain)*
 
 ## Your systems
 - money, costs and sales (business) · in the slice

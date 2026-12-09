@@ -1,32 +1,26 @@
 // The 3D view of the pit (three.js r186): it draws the state in src/pit/ and changes none of
-// it. The ground is rebuilt as stepped benches whenever it changes; the country round the mine
-// (mesas, gum trees, rocks, clouds) is built once; machines come from models.ts and the plant
-// from plant.ts. Design: design/game-brief.md (3D pit).
+// it. The ground is land.ts (sloped walls, berms and ramps, kept up to date as the mine
+// changes); the country round the mine (mesas, gum trees, rocks, clouds) is built once;
+// machines come from models.ts and the plant from plant.ts. Design: design/game-brief.md (3D pit).
 
 import * as THREE from 'three';
 import type { Pit, Shovel, Truck } from '../pit/sim';
-import { COAL, DEPTH, DX4, DY4, NC, NX, NY, ORE, PLANT, blockKind, cell, inGrid, oreBelow } from '../pit/terrain';
+import { NX, NY, blockKind, cell, inGrid } from '../pit/terrain';
 import { M, col, hash, smooth } from './kit';
+import { LAND, makeLand } from './land';
 import { makeShovel, makeTruck } from './models';
 import { makePlant } from './plant';
+import { benchAt } from './shape';
 import { BENCH, CELL, wx, wz } from './space';
 import type { ViewFrame } from './space';
 
 export { CELL } from './space';
 export type { ViewFrame } from './space';
 
-/** A ramp between benches: how far back from the cell's middle it starts, and its half width. */
-const RAMP_BACK = CELL * 0.275, RAMP_HALF = CELL * 0.42;
-
 /** The orbiting camera: what it looks at on the ground, and from where. */
 export interface Cam { tx: number; tz: number; yaw: number; pitch: number; dist: number }
 
-const C = {
-  earth: col('#b0603f'), earth2: col('#9a5236'), rock: col('#a8826a'), rockDeep: col('#857870'), ore: col('#5e5478'), oreHi: col('#8272a0'), coal: col('#363940'), coalHi: col('#5a606e'),
-  rubble: col('#a89480'), road: col('#7a6657'), pad: col('#8f877c'), plan: col('#f2c21b'), dump: col('#9fd0f0'), survey: col('#ff4fa0'), surveyCoal: col('#22d3c5'),
-};
-/** How light the ground is at a point of the map (in cells): slow drifts, so it reads as country, not tiles. */
-const shade = (x: number, y: number): number => 0.84 + 0.2 * smooth(x / 7, y / 7, 21) + 0.1 * smooth(x / 2.3, y / 2.3, 22);
+const C = LAND;
 /** A tiling grain of grit and pebbles, drawn once; it multiplies the ground's colours. */
 function grainTexture(): THREE.CanvasTexture {
   const N = 256, cv = document.createElement('canvas'); cv.width = cv.height = N;
@@ -105,13 +99,10 @@ export function createView(canvas: HTMLCanvasElement): {
     g.userData.x = (hash(k, 63) - 0.5) * 2400; g.position.set(0, 230 + hash(k, 64) * 130, (hash(k, 65) - 0.5) * 2200); g.renderOrder = -1; scene.add(g); clouds.push(g);
   }
 
-  // the ground: rebuilt whenever the mine's version changes
-  const groundMat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide, map: grain });
-  const ground = new THREE.Mesh(new THREE.BufferGeometry(), groundMat);
-  ground.receiveShadow = true; ground.castShadow = true; scene.add(ground);
+  // the ground: brought up to date whenever the mine's version changes
+  const land = makeLand(grain, GRAIN), ground = land.mesh;
+  scene.add(ground);
   let builtVer = -1, builtSurvey = false;
-  /** The ramps worth drawing: steps between benches on a haul road, not every step a truck once crossed. */
-  const shownRamps = new Set<number>();
 
   // marks being dragged, and the cell under the mouse
   const overlayMat = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.55, depthWrite: false, side: THREE.DoubleSide });
@@ -172,97 +163,8 @@ export function createView(canvas: HTMLCanvasElement): {
   const trucks = new Map<number, THREE.Group>(), shovels = new Map<number, THREE.Group>();
   const cam: Cam = { tx: wx(34), tz: wz(24), yaw: 0.3, pitch: 0.8, dist: 150 };
   const ray = new THREE.Raycaster(), v2 = new THREE.Vector2(), v3 = new THREE.Vector3();
-
-  /** A cell's top colour: what the ground there is, and what is marked on it. */
-  function topColor(p: Pit, i: number, survey: boolean, out: THREE.Color): void {
-    const x = i % NX, y = (i / NX) | 0, h = p.h[i], kind = blockKind(p, i);
-    if (h > 0 || p.fill[i] > 0) out.copy(C.rubble);
-    else if (kind === 'ore') out.copy(C.ore).lerp(C.oreHi, smooth(x / 1.7, y / 1.7, 7));
-    else if (kind === 'coal') out.copy(C.coal).lerp(C.coalHi, smooth(x / 1.3, y / 1.3, 8));
-    else if (h < 0) out.copy(C.rock).lerp(C.rockDeep, Math.min(1, -h / DEPTH));
-    else if (x >= PLANT.apron.x && x < PLANT.railX && y >= PLANT.apron.y && y < PLANT.apron.y + PLANT.apron.h) out.copy(C.pad);
-    else out.copy(C.earth).lerp(C.earth2, smooth(x / 4.5, y / 4.5, 3));
-    if (p.traffic[i] > 0 && !(h === 0 && p.keep[i])) out.lerp(C.road, Math.min(0.6, p.traffic[i] / 14));
-    if (survey && kind === 'waste') { // what lies under: iron ore in pink, coal in teal
-      const n = oreBelow(p, i), m = oreBelow(p, i, COAL);
-      if (n >= 0 && (m < 0 || n <= m)) out.lerp(C.survey, Math.max(0.16, 0.6 - 0.11 * n)); else if (m >= 0) out.lerp(C.surveyCoal, Math.max(0.16, 0.6 - 0.11 * m));
-    }
-    if (p.plan[i]) out.lerp(C.plan, h === 0 ? 0.32 : kind !== 'waste' ? 0 : 0.1); // the plan shows at the surface; in the pit the rock does
-    if (p.dump[i]) out.lerp(C.dump, h > 0 || p.fill[i] > 0 ? 0.1 : 0.4); // a dump is marked where it will grow, not where it has
-    out.multiplyScalar(0.97 + 0.06 * hash(x, y, 5));
-  }
-
-  function rebuildGround(p: Pit, survey: boolean): void {
-    const pos: number[] = [], colr: number[] = [], nor: number[] = [], uv: number[] = [];
-    const c = new THREE.Color(), w = new THREE.Color(), SKIRT = 0.42;
-    // a four-cornered face; sa..sd lighten or darken each corner, so same-level ground blends across cells
-    const quad = (ax: number, ay: number, az: number, bx: number, by: number, bz: number, qx: number, qy: number, qz: number, dx: number, dy: number, dz: number, nx: number, ny: number, nz: number, k: THREE.Color, sa = 1, sb = 1, sq = 1, sd = 1): void => {
-      const flat = Math.abs(ny) > 0.6;
-      for (const [vx, vy, vz, sh] of [[ax, ay, az, sa], [bx, by, bz, sb], [qx, qy, qz, sq], [ax, ay, az, sa], [qx, qy, qz, sq], [dx, dy, dz, sd]]) {
-        pos.push(vx, vy, vz); colr.push(k.r * sh, k.g * sh, k.b * sh); nor.push(nx, ny, nz);
-        if (flat) uv.push(vx / GRAIN, vz / GRAIN); else uv.push((vx + vz) / GRAIN, vy / GRAIN * 2.2);
-      }
-    };
-    for (let i = 0; i < NC; i++) {
-      const x = i % NX, y = (i / NX) | 0, h = p.h[i], x0 = wx(x), x1 = x0 + CELL, z0 = wz(y), z1 = z0 + CELL, ty = h * BENCH;
-      topColor(p, i, survey, c);
-      quad(x0, ty, z0, x0, ty, z1, x1, ty, z1, x1, ty, z0, 0, 1, 0, c, shade(x, y), shade(x, y + 1), shade(x + 1, y + 1), shade(x + 1, y));
-      for (let d = 0; d < 4; d++) {
-        const nx = x + DX4[d], ny = y + DY4[d], edge = !inGrid(nx, ny);
-        const hn = edge ? 0 : p.h[cell(nx, ny)]; // off the map the ground is level
-        if (edge && h < 0) { // the map's edge: the country beyond shows as a wall above a pit cell
-          w.copy(C.rock).multiplyScalar(0.7);
-          const y0 = h * BENCH;
-          if (d === 0) quad(x1, y0, z0, x1, 0, z0, x1, 0, z1, x1, y0, z1, -1, 0, 0, w);
-          else if (d === 2) quad(x0, y0, z0, x0, 0, z0, x0, 0, z1, x0, y0, z1, 1, 0, 0, w);
-          else if (d === 1) quad(x0, y0, z1, x0, 0, z1, x1, 0, z1, x1, y0, z1, 0, 0, -1, w);
-          else quad(x0, y0, z0, x0, 0, z0, x1, 0, z0, x1, y0, z0, 0, 0, 1, w);
-          continue;
-        }
-        for (let L = hn; L < h; L++) { // one face a bench: the wall shows what it was cut through
-          const block = L >= 0 ? -1 : p.ore[i * DEPTH - L - 1];
-          if (L >= 0) w.copy(C.rubble); else if (block === ORE) w.copy(C.ore); else if (block === COAL) w.copy(C.coal).multiplyScalar(1.25); else w.copy(C.rock).lerp(C.rockDeep, Math.min(1, (-L - 1) / DEPTH));
-          w.multiplyScalar(0.8 + 0.12 * hash(x * 7 + d, y * 5 + L, 9));
-          const y0 = L * BENCH, y1 = y0 + BENCH;
-          if (d === 0) quad(x1, y0, z0, x1, y1, z0, x1, y1, z1, x1, y0, z1, 1, 0, 0, w);
-          else if (d === 2) quad(x0, y0, z0, x0, y1, z0, x0, y1, z1, x0, y0, z1, -1, 0, 0, w);
-          else if (d === 1) quad(x0, y0, z1, x0, y1, z1, x1, y1, z1, x1, y0, z1, 0, 0, 1, w);
-          else quad(x0, y0, z0, x0, y1, z0, x1, y1, z0, x1, y0, z0, 0, 0, -1, w);
-          if (L > hn) continue; // loose rock lies against the foot of the wall, on the lower cell
-          w.multiplyScalar(1.22);
-          if (d === 0) quad(x1, y1, z0, x1, y1, z1, x1 + SKIRT, y0, z1, x1 + SKIRT, y0, z0, 0.92, 0.39, 0, w, 1, 1, 0.82, 0.82);
-          else if (d === 2) quad(x0, y1, z0, x0, y1, z1, x0 - SKIRT, y0, z1, x0 - SKIRT, y0, z0, -0.92, 0.39, 0, w, 1, 1, 0.82, 0.82);
-          else if (d === 1) quad(x0, y1, z1, x1, y1, z1, x1, y0, z1 + SKIRT, x0, y0, z1 + SKIRT, 0, 0.39, 0.92, w, 1, 1, 0.82, 0.82);
-          else quad(x0, y1, z0, x1, y1, z0, x1, y0, z0 - SKIRT, x0, y0, z0 - SKIRT, 0, 0.39, -0.92, w, 1, 1, 0.82, 0.82);
-        }
-      }
-    }
-    // ramps: where trucks have driven between benches, a graded wedge on the lower cell
-    w.copy(C.road);
-    shownRamps.clear();
-    let busiest = 0;
-    const use = (key: number): number => { const lo = Math.floor(key / NC), hi = key % NC; return p.h[hi] - p.h[lo] === 1 ? Math.min(p.traffic[lo], p.traffic[hi]) : 0; };
-    for (const key of p.ramps) busiest = Math.max(busiest, use(key));
-    for (const key of p.ramps) if (use(key) >= Math.max(3, busiest * 0.14)) shownRamps.add(key);
-    for (const key of shownRamps) {
-      const lo = Math.floor(key / NC), hi = key % NC;
-      const lx = lo % NX, ly = (lo / NX) | 0, ux = hi % NX - lx, uz = ((hi / NX) | 0) - ly;
-      if (Math.abs(ux) + Math.abs(uz) !== 1) continue;
-      const mx = wx(lx) + CELL / 2, mz = wz(ly) + CELL / 2, y0 = p.h[lo] * BENCH + 0.02, y1 = p.h[hi] * BENCH, half = CELL / 2;
-      const px = -uz * RAMP_HALF, pz = ux * RAMP_HALF, ex = mx + ux * half, ez = mz + uz * half, bx = mx - ux * RAMP_BACK, bz = mz - uz * RAMP_BACK;
-      quad(bx - px, y0, bz - pz, bx + px, y0, bz + pz, ex + px, y1, ez + pz, ex - px, y1, ez - pz, -ux * 0.5, 0.86, -uz * 0.5, w);
-      pos.push(bx + px, y0, bz + pz, ex + px, y1, ez + pz, ex + px, y0, ez + pz, bx - px, y0, bz - pz, ex - px, y1, ez - pz, ex - px, y0, ez - pz);
-      for (let n = 0; n < 6; n++) { colr.push(w.r * 0.8, w.g * 0.8, w.b * 0.8); nor.push(n < 3 ? -uz : uz, 0, n < 3 ? ux : -ux); uv.push(n * 0.1, n * 0.07); }
-    }
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-    g.setAttribute('color', new THREE.Float32BufferAttribute(colr, 3));
-    g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
-    g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-    g.computeBoundingSphere();
-    ground.geometry.dispose(); ground.geometry = g;
-    plantOut(p);
-  }
+  /** The mine last drawn: what a click lands on. */
+  let picked: Pit | null = null;
 
   function rebuildOverlay(p: Pit, f: ViewFrame): void {
     const key = `${f.hover}:${f.box ? `${f.box.x0},${f.box.y0},${f.box.x1},${f.box.y1},${f.box.kind}` : ''}:${p.ver}:${f.areas.home.length},${f.areas.home[0] ?? -1}:${f.areas.aim.length},${f.areas.aim[0] ?? -1}`;
@@ -270,9 +172,9 @@ export function createView(canvas: HTMLCanvasElement): {
     overlayKey = key;
     const pos: number[] = [], colr: number[] = [];
     const add = (i: number, k: THREE.Color, lift: number): void => {
-      const x = i % NX, y = (i / NX) | 0, x0 = wx(x) + 0.12, x1 = x0 + CELL - 0.24, z0 = wz(y) + 0.12, z1 = z0 + CELL - 0.24, ty = p.h[i] * BENCH + lift;
-      pos.push(x0, ty, z0, x0, ty, z1, x1, ty, z1, x0, ty, z0, x1, ty, z1, x1, ty, z0);
-      for (let n = 0; n < 6; n++) colr.push(k.r, k.g, k.b);
+      const from = pos.length;
+      land.drape(i, lift, pos);
+      for (let n = from; n < pos.length; n += 3) colr.push(k.r, k.g, k.b);
     };
     if (f.box) {
       const k = f.box.kind === 'dig' ? C.plan : f.box.kind === 'dump' ? C.dump : col('#ff6a52');
@@ -287,22 +189,8 @@ export function createView(canvas: HTMLCanvasElement): {
     overlay.geometry.dispose(); overlay.geometry = g;
   }
 
-  /** The height of the ground at a point of the world: the bench there, or the ramp built on it. */
-  function groundAt(p: Pit, X: number, Z: number): number {
-    const x = Math.floor(X / CELL + NX / 2), y = Math.floor(Z / CELL + NY / 2);
-    if (!inGrid(x, y)) return 0;
-    const i = cell(x, y), base = p.h[i] * BENCH, mx = wx(x) + CELL / 2, mz = wz(y) + CELL / 2;
-    let top = base;
-    for (let d = 0; d < 4; d++) {
-      const nx = x + DX4[d], ny = y + DY4[d];
-      if (!inGrid(nx, ny)) continue;
-      const n = cell(nx, ny);
-      if (p.h[n] - p.h[i] !== 1 || !shownRamps.has(i * NC + n)) continue;
-      const along = (X - mx) * DX4[d] + (Z - mz) * DY4[d], side = Math.abs((Z - mz) * DX4[d] - (X - mx) * DY4[d]);
-      if (side <= RAMP_HALF && along > -RAMP_BACK) top = Math.max(top, base + Math.min(1, (along + RAMP_BACK) / (RAMP_BACK + CELL / 2)) * BENCH);
-    }
-    return top;
-  }
+  /** The height a machine stands at, at a point of the world: the bench there, or the ramp built on it. */
+  const groundAt = (p: Pit, X: number, Z: number): number => benchAt(p.h, land.roads, X, Z);
   /** Where a machine is on the map: between its cell and the next one on its path. */
   function place(v: { x: number; y: number; s: number; path: number[] }, out: THREE.Vector3): void {
     let x = v.x + 0.5, z = v.y + 0.5;
@@ -329,7 +217,7 @@ export function createView(canvas: HTMLCanvasElement): {
     const ang = turn(g, want, 0.22); // the heading eases round a corner
     if (sh) { const k = sh.queue.indexOf(tr.id); g.position.x += -Math.sin(sh.ang) * 1.9 - Math.cos(sh.ang) * k * 3.3; g.position.z += Math.cos(sh.ang) * 1.9 - Math.sin(sh.ang) * k * 3.3; }
     else if (tr.st === 'atCrusher' || tr.st === 'atMill') { const k = Math.max(0, (tr.st === 'atMill' ? p.coalQueue : p.tipQueue).indexOf(tr.id)); g.position.x -= k * 3.4; g.position.z += k ? 1.3 : 0; }
-    else if (tr.path.length) { g.position.x += -Math.sin(ang) * 0.7; g.position.z += Math.cos(ang) * 0.7; } // keep right
+    else if (tr.path.length) { g.position.x += -Math.sin(ang) * 0.45; g.position.z += Math.cos(ang) * 0.45; } // keep right
     g.rotation.y = -ang;
     // on a ramp the truck leans with it: the ground a little ahead against a little behind
     const here = settle(p, g), bx = Math.floor(g.position.x / CELL + NX / 2), by = Math.floor(g.position.z / CELL + NY / 2), cellBase = inGrid(bx, by) ? p.h[cell(bx, by)] * BENCH : 0;
@@ -369,7 +257,8 @@ export function createView(canvas: HTMLCanvasElement): {
     cam,
     resize(w, h, ratio) { renderer.setPixelRatio(ratio); renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); },
     sync(p, f) {
-      if (p.ver !== builtVer || f.survey !== builtSurvey) { rebuildGround(p, f.survey); builtVer = p.ver; builtSurvey = f.survey; }
+      picked = p;
+      if (p.ver !== builtVer || f.survey !== builtSurvey) { land.rebuild(p, f.survey); plantOut(p); builtVer = p.ver; builtSurvey = f.survey; }
       rebuildOverlay(p, f);
       syncFleet(p.trucks, trucks, makeTruck, (v, g) => syncTruck(p, v, g));
       syncFleet(p.shovels, shovels, makeShovel, (v, g) => syncShovel(p, v, g, f));
@@ -407,12 +296,7 @@ export function createView(canvas: HTMLCanvasElement): {
     pick(ndcX, ndcY) {
       camera.updateMatrixWorld();
       ray.setFromCamera(v2.set(ndcX, ndcY), camera);
-      const hit = ray.intersectObject(ground, false)[0];
-      if (!hit) return -1;
-      v3.copy(hit.point);
-      if (hit.face && Math.abs(hit.face.normal.y) < 0.5) v3.addScaledVector(hit.face.normal, -0.05); // a wall belongs to the higher cell
-      const x = Math.floor(v3.x / CELL + NX / 2), y = Math.floor(v3.z / CELL + NY / 2);
-      return inGrid(x, y) ? cell(x, y) : -1;
+      return picked ? land.pick(picked, ray.ray.origin, ray.ray.direction) : -1;
     },
     project(x, y, z) {
       camera.updateMatrixWorld();
