@@ -10,6 +10,7 @@ After play: So the game was fun to play. I liked it. It was similar to Factorio.
 After play: So the questions for me, what was the best moment you played and the most annoying? The best moment, I think, like what was fun was like trying to build things out and maximize the the dollar per minute or the value per minute or whatever it was. So trying to build out lots of stuff and see how far you can take that. So optimizing the value per minute. Most annoying, like some the haul trucks. Didn't seem to work properly. They got stuck. They're trying to unload all of them, a lot of them got stuck trying to unload at one specific crusher. That was a bit annoying. Also, it wasn't really clear how things what was required. Like the learning piece was a bit the tutorial piece of the example piece was a little bit clunky. There wasn't anything at all. So having more of clarity, to learn it, step by step, without overdoing it, but so that's a little bit clear. Would be good. Who is the learning for? I think we should do commercial people in mining. Maybe not new to mining, but commercial people. They can see the operation works.
 After play: whats next for the development?  this doesnt feel very realistic? i want 3d grahics
 Chosen: 3D plus a real pit (ground that gets deeper in benches as you dig, ramps for trucks, waste rock to move). Least realistic today: the look, the mining itself, how things move.
+After play: add coal and the steel mill in 3D. Can you also improve the 3d graphics further. And also include conveyors that bring the ore from the rom crusher to the train load out. Also include the ability to upgrade the size of the rom crusher and trainload out and the stock yards
 
 **Pitch:** Strike iron and coal on a rusty ridge, dig the first ore by hand, then run haul trucks, a crusher and a steel mill that turn rock into steel plates and cash on their own. *(inferred (strong))*
 
@@ -61,7 +62,11 @@ Minutes 0–3 easy (hand mining, drills). Minutes 3–6 the crusher and trucks a
 - [x] Shovels and haul trucks as machines you buy: a shovel loads one truck at a time, trucks drive the benches and ramps (slower loaded and uphill), queue, tip, and raise dust
 - [x] Pit to rail: ROM crusher, stockpile and train load-out; ore is paid for when the train loads it; three contracts in tonnes
 - [x] A three-job guide for the pit: open the pit, go deeper, match the fleet
-- [ ] Coal and the steel mill in 3D (they are in the classic 2D version only)
+- [x] Coal and the steel mill in 3D: a coal seam to mine with the same shovels and trucks (teal in the survey); a steel mill you build that turns 2 loads of crushed ore and 1 of coal into 1 load of steel, railed first and sold at five times the ore price; a fourth contract in steel *(you said: add coal and the steel mill in 3D)*
+- [x] Conveyors from the ROM crusher to the train load-out: crushed ore rides a belt to the stockyard (it takes time, and you see each load on it), and a second belt feeds the load-out bin over the track *(you said: conveyors that bring the ore from the rom crusher to the train load out)*
+- [x] Upgrades in a PLANT panel [8]: the ROM crusher (faster, bigger hopper), the stockyard (holds more) and the train load-out (longer train, loaded faster), three levels each, and each visibly grows *(you said: upgrade the size of the rom crusher and trainload out and the stock yards)*
+- [x] Better 3D: detailed trucks, shovels and train, mesas, gum trees, rocks and clouds, mill smoke and furnace glow, flashing beacons, dust at the face and the tip *(you said: improve the 3d graphics further)*
+- [x] A four-job guide: the third job adds a plant upgrade, the fourth is MAKE STEEL
 
 ## Your systems
 - money, costs and sales (business) · in the slice
@@ -84,7 +89,7 @@ Minutes 0–3 easy (hand mining, drills). Minutes 3–6 the crusher and trucks a
 - Trains, drones and robots that carry goods: add it as a feature
 
 ## Build order
-0. Now: the 3D pit from first cut to the train (`src/pit/`, `src/view3d/`, `src/main3d.ts`). Next: coal and the steel mill in 3D.
+0. Now: the 3D pit from first cut to the train (`src/pit/`, `src/view3d/`, `src/main3d.ts`). Coal, the steel mill, conveyors and plant upgrades are in. Next: play it and tune the steel balance.
 1. The first slice (2D, `classic.html`): hand mine → drill → belt → dock → money → haul road, trucks, crusher → coal + steel mill → order chain to 300 steel (soft failure at $0).
 2. Ore patches that run out, a splitter, jam-sign polish.
 
