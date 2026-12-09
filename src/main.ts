@@ -12,8 +12,9 @@ import { rng, setSeed } from './game/random';
 import {
   DOCK, DX, DY, MH, MW, NAMES, ORDERS, RAIL_X, RES_COAL, RES_IRON, STEP, TILE, TOOLS, TYPES,
   advanceBelt, chargeUpkeep, drillProgress, fmtMoney, fmtNum, fmtTime, footprint, idx, incomePerMinute, inMap, millNeeds,
-  outTile, unlockOrder, upkeepPerSecond,
+  outTile, pickTip, tipWait, unlockOrder, upkeepPerSecond,
 } from './game/rules';
+import type { TipOption } from './game/rules';
 import { byId, isRoad, occAt, resAt, setState, state } from './game/state';
 import type { Action, Kind, Loose } from './game/types';
 import { clock, install, manual, params, seedFrom } from './hook';
@@ -90,7 +91,7 @@ function makeB(type: string, x: number, y: number, dir: number): Loose {
     o.n = n; o.kind = k === RES_COAL ? 'coal' : 'ore'; o.buf = 0; o.prog = 0;
   }
   if (type === 'bay') o.stock = 0;
-  if (type === 'crusher') { o.hopper = 0; o.out = 0; o.prog = 0; o.queue = []; }
+  if (type === 'crusher') { o.hopper = 0; o.out = 0; o.prog = 0; o.queue = []; o.jam = 0; }
   if (type === 'bay') o.queue = [];
   if (type === 'mill') { o.cr = 0; o.co = 0; o.out = 0; o.prog = 0; o.cooking = false; o.smokeT = 0; }
   for (let j = 0; j < o.h; j++) for (let i = 0; i < o.w; i++) state.occ[idx(x + i, y + j)] = o;
@@ -231,6 +232,7 @@ function updCrusher(o: Loose, dt: number): void {
     if (o.prog >= 1) { o.prog -= 1; o.hopper--; o.out++; }
   }
   if (o.out > 0) { const [tx, ty] = outTile(o); if (insertAt(tx, ty, 'crushed', o.dir)) o.out--; }
+  o.jam = o.out >= 4 ? o.jam + dt : 0; // seconds its output has had nowhere to go
   o.status = state.broke ? 'stalled' : o.out >= 4 ? 'blocked' : o.hopper <= 0 ? 'starved' : 'ok';
 }
 function updMill(o: Loose, dt: number): void {
@@ -285,14 +287,75 @@ function bfs(sx: number, sy: number, goals: Map<number, Loose>): { path: number[
   }
   return null;
 }
+/** A route to a station: the road tiles to drive, and the station at the end. */
+interface Route { path: number[][]; b: Loose }
+/** The shortest road route from a tile to every station of this type it can reach, nearest first. */
+function routesTo(sx: number, sy: number, type: string): Route[] {
+  const at = new Map<number, Loose[]>(); // road tile -> the stations it stands beside
+  for (const o of state.b) {
+    if (o.type !== type) continue;
+    const add = (x: number, y: number): void => { if (!isRoad(x, y)) return; const i = idx(x, y); if (!at.has(i)) at.set(i, []); at.get(i)!.push(o); };
+    for (let i = 0; i < o.w; i++) { add(o.x + i, o.y - 1); add(o.x + i, o.y + o.h); }
+    for (let j = 0; j < o.h; j++) { add(o.x - 1, o.y + j); add(o.x + o.w, o.y + j); }
+  }
+  const found = new Map<number, Route>();
+  if (!at.size) return [];
+  const start = idx(sx, sy);
+  const prev = new Int32Array(MW * MH).fill(-2); prev[start] = -1;
+  const reach = (i: number): void => {
+    for (const b of at.get(i) ?? []) {
+      if (found.has(b.id)) continue;
+      const path: number[][] = []; let k = i;
+      while (k !== start) { path.unshift([k % MW, (k / MW) | 0]); k = prev[k]; }
+      found.set(b.id, { path, b });
+    }
+  };
+  reach(start);
+  const q = [start]; let h = 0;
+  while (h < q.length) {
+    const c = q[h++], cx = c % MW, cy = (c / MW) | 0;
+    for (let d = 0; d < 4; d++) {
+      const x = cx + DX[d], y = cy + DY[d];
+      if (!inMap(x, y)) continue;
+      const i = idx(x, y);
+      if (prev[i] !== -2 || !isRoad(x, y)) continue;
+      prev[i] = c; reach(i); q.push(i);
+    }
+  }
+  return [...found.values()];
+}
+/** Every crusher this truck can reach, as the truck sees it: the drive, the trucks ahead, the hopper. */
+function tipOptions(tr: Loose): { opt: TipOption; route: Route }[] {
+  return routesTo(tr.tx, tr.ty, 'crusher').map(route => {
+    const b = route.b, mine = b.queue.indexOf(tr.id);
+    let ahead = Math.max(0, mine);
+    if (mine < 0) for (const o of state.trucks) if (o !== tr && o.tgt === b.id && (o.st === 'toCrusher' || o.st === 'atCrusher')) ahead++;
+    const opt: TipOption = { id: b.id, tiles: route.path.length, ahead, room: tune.crusher_hopper - b.hopper, rate: b.jam >= tune.crusher_jam_time ? 0 : tune.crusher_rate };
+    return { opt, route };
+  });
+}
+const tipWaitFor = (tr: Loose, o: TipOption): number => tipWait(o, tr.load, tune.truck_capacity, tune.truck_speed, tune.truck_dump_time);
+/** A truck that has waited too long to tip looks again, and leaves for a crusher with a shorter wait. */
+function retip(tr: Loose, tb: Loose): boolean {
+  const opts = tipOptions(tr);
+  const cur = opts.find(o => o.route.b === tb);
+  const best = pickTip(opts.map(o => o.opt), tr.load, tune.truck_capacity, tune.truck_speed, tune.truck_dump_time);
+  if (!best || !cur || best === cur.opt || !(tipWaitFor(tr, best) < tipWaitFor(tr, cur.opt))) return false;
+  const r = opts.find(o => o.opt === best)!.route;
+  leaveQueues(tr);
+  tr.note = ''; tr.path = r.path; tr.tgt = r.b.id; tr.st = 'toCrusher'; tr.t = 0;
+  return true;
+}
 function seek(tr: Loose, kind: string, exclude?: Loose): boolean {
   let r;
   if (kind === 'bay') {
     r = bfs(tr.tx, tr.ty, goalsFor('bay', o => o !== exclude && o.stock >= Math.min(4, tune.truck_capacity)));
     if (!r && !exclude) r = bfs(tr.tx, tr.ty, goalsFor('bay'));
   } else {
-    r = bfs(tr.tx, tr.ty, goalsFor('crusher', o => o.hopper < tune.crusher_hopper));
-    if (!r) r = bfs(tr.tx, tr.ty, goalsFor('crusher'));
+    // the crusher with the shortest wait, not simply the nearest: see tipWait in game/rules.ts
+    const opts = tipOptions(tr);
+    const best = pickTip(opts.map(o => o.opt), tr.load, tune.truck_capacity, tune.truck_speed, tune.truck_dump_time);
+    r = best ? opts.find(o => o.opt === best)!.route : null;
   }
   if (!r) { if (!exclude) tr.note = kind === 'bay' ? 'No road to a loading bay' : 'No road to a crusher'; return false; }
   tr.note = ''; tr.path = r.path; tr.tgt = r.b.id; tr.st = kind === 'bay' ? 'toBay' : 'toCrusher';
@@ -366,14 +429,23 @@ function updTruck(tr: Loose, dt: number): void {
     }
     case 'atCrusher': {
       if (!tb) { tr.st = 'idle'; break; }
-      if (tb.queue[0] !== tr.id) break;
-      faceTo(tr, tb);
-      tr.t += dt;
-      while (tr.t >= tune.truck_dump_time && tr.load > 0 && tb.hopper < tune.crusher_hopper) { tr.t -= tune.truck_dump_time; tb.hopper++; tr.load--; tipping = true; }
-      if (tr.load > 0 && tb.hopper >= tune.crusher_hopper) tr.t = Math.min(tr.t, tune.truck_dump_time);
-      if (tr.load > 0) tipping = true;
-      if (tr.load === 0 && (tr.tip > 0.95 || tr.tip === 0)) depart(tr, 'bay');
-      if (tipping && tr.tip < 0.05) sfx.tip();
+      let tipped = false;
+      if (tb.queue[0] === tr.id) {
+        faceTo(tr, tb);
+        tr.t += dt;
+        while (tr.t >= tune.truck_dump_time && tr.load > 0 && tb.hopper < tune.crusher_hopper) { tr.t -= tune.truck_dump_time; tb.hopper++; tr.load--; tipping = true; tipped = true; }
+        if (tr.load > 0 && tb.hopper >= tune.crusher_hopper) tr.t = Math.min(tr.t, tune.truck_dump_time);
+        if (tr.load > 0) tipping = true;
+        if (tr.load === 0 && (tr.tip > 0.95 || tr.tip === 0)) depart(tr, 'bay');
+        if (tipping && tr.tip < 0.05) sfx.tip();
+      }
+      // Still loaded and not tipping (behind another truck, or at a full hopper): after a
+      // while, look for a crusher with a shorter wait.
+      if (tipped) tr.wait = 0;
+      else if (tr.st === 'atCrusher' && tr.load > 0) {
+        tr.wait += dt;
+        if (tr.wait >= tune.truck_reroute_wait) { tr.wait = 0; retip(tr, tb); }
+      }
       break;
     }
   }
@@ -763,7 +835,9 @@ function drawTooltip(): void {
     const st = ({ idle: 'waiting for a road', toBay: 'driving to the loading bay', atBay: 'loading', toCrusher: 'hauling to the crusher', atCrusher: 'tipping' } as Record<string, string>)[tr.st];
     const tb = tr.tgt != null ? byId(tr.tgt) : null;
     const queued = tb && tb.queue && tb.queue.indexOf(tr.id) > 0;
-    lines = ['Haul Truck', `${tr.stalled ? 'STALLED: out of cash' : queued ? 'QUEUING behind another truck' : tr.note || st}`, `load ${tr.load} / ${tune.truck_capacity} · ${tune.truck_speed} tiles/s`, `running cost ${fmtMoney(upkeepOf('truck') * 60)}/min · right-click to sell`];
+    const held = tb && tr.st === 'atCrusher' && tr.load > 0 && tb.hopper >= tune.crusher_hopper
+      ? (tb.status === 'blocked' ? 'WAITING: this crusher is blocked' : 'WAITING: the hopper is full') : '';
+    lines = ['Haul Truck', `${tr.stalled ? 'STALLED: out of cash' : queued ? 'QUEUING behind another truck' : held || tr.note || st}`, `load ${tr.load} / ${tune.truck_capacity} · ${tune.truck_speed} tiles/s`, `running cost ${fmtMoney(upkeepOf('truck') * 60)}/min · right-click to sell`];
   } else {
     const tl = toTile(mouse.x, mouse.y), o = occAt(tl.x, tl.y);
     if (!o) {
@@ -775,7 +849,7 @@ function drawTooltip(): void {
       switch (o.type) {
         case 'drill': lines = [`Excavator (${NAMES[o.kind as Kind]})`, sNames[o.status], `${o.n} tiles: ${fmtNum(tune.drill_rate_per_tile * o.n * 60)} ${o.kind === 'coal' ? 'coal' : 'ore'}/min`, up]; break;
         case 'bay': lines = ['Loading Bay', `stock ${o.stock} / ${tune.bay_capacity} raw ore`, o.queue.length > 1 ? `${o.queue.length} trucks here` : o.stock >= tune.bay_capacity ? 'FULL: send more trucks' : 'excavators fill it; trucks empty it', up]; break;
-        case 'crusher': lines = ['ROM Crusher', o.status === 'starved' ? 'IDLE: hopper empty, needs trucks' : sNames[o.status], `hopper ${o.hopper} / ${tune.crusher_hopper} · crushes ${fmtNum(tune.crusher_rate * 60)}/min`, `${o.queue.length} truck${o.queue.length === 1 ? '' : 's'} at the hopper`, up]; break;
+        case 'crusher': lines = ['ROM Crusher', o.status === 'starved' ? 'IDLE: hopper empty, needs trucks' : o.status === 'blocked' ? 'BLOCKED: crushed ore has nowhere to go' : sNames[o.status], o.status === 'blocked' ? 'Belt its output (yellow arrow) to a mill or the dock' : '', `hopper ${o.hopper} / ${tune.crusher_hopper} · crushes ${fmtNum(tune.crusher_rate * 60)}/min`, o.queue.length > 1 ? `${o.queue.length} trucks at the hopper: ${o.queue.length - 1} waiting to tip` : `${o.queue.length} truck${o.queue.length === 1 ? '' : 's'} at the hopper`, up]; break;
         case 'mill': lines = ['Steel Mill', o.status === 'starved' ? `IDLE: needs ${o.need.map((k: Kind) => NAMES[k]).join(' and ')}` : sNames[o.status], `makes ${fmtNum(60 / tune.mill_time)} steel/min from ${fmtNum(tune.mill_iron * 60 / tune.mill_time)} crushed + ${fmtNum(tune.mill_coal * 60 / tune.mill_time)} coal`, `holding ${o.cr} crushed · ${o.co} coal`, up]; break;
         case 'belt': lines = ['Belt', `${fmtNum(tune.belt_speed * 60 / tune.belt_spacing)} items/min max`, o.items.length >= 3 ? 'BACKED UP' : 'R rotates it']; break;
         case 'splitter': lines = ['Splitter', 'shares items forward, left and right']; break;
@@ -791,7 +865,7 @@ function drawTooltip(): void {
   if (x + tw > W - 8) x = mouse.x - tw - 12;
   if (y + th > TB_Y - 30) y = mouse.y - th - 12;
   rrect(x, y, tw, th, 4, 'rgba(14,11,8,0.94)', '#6a5a44', 1);
-  lines.forEach((l, i) => text(l, x + 11, y + 16 + i * 20, i ? 14 : 15, i === 0 ? '#f2c21b' : /BLOCKED|IDLE|STALLED|FULL|BACKED|QUEUING/.test(l) ? '#ff9a7a' : '#efe4d0', 'left', i === 0));
+  lines.forEach((l, i) => text(l, x + 11, y + 16 + i * 20, i ? 14 : 15, i === 0 ? '#f2c21b' : /BLOCKED|IDLE|STALLED|FULL|BACKED|QUEUING|WAITING/.test(l) ? '#ff9a7a' : '#efe4d0', 'left', i === 0));
 }
 
 // ---- Scenes ------------------------------------------------------------------------------

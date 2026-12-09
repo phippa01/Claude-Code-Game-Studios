@@ -30,8 +30,10 @@ Running costs ($ per second, charged whether busy or idle: an idle machine bleed
 - `truck_load_time`: s per ore loaded
 - `truck_dump_time`: s per ore tipped
 - `truck_wait`: s a part-loaded truck waits before leaving
+- `truck_reroute_wait`: s a loaded truck waits to tip before it looks for a crusher with a shorter wait
 - `crusher_rate`: raw ore crushed per second
 - `crusher_hopper`: raw ore the hopper holds
+- `crusher_jam_time`: s a crusher's output is stuck before trucks treat it as jammed
 - `mill_time`: s per steel plate
 - `mill_iron`: crushed ore per plate
 - `mill_coal`: coal per plate

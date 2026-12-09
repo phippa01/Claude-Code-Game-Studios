@@ -6,8 +6,9 @@ import config from '../../data/config.json';
 import { rng, setSeed } from '../../src/game/random';
 import {
   STEP, TOOLS, advanceBelt, chargeUpkeep, drillProgress, fmtMoney, fmtTime, footprint,
-  incomePerMinute, millNeeds, outTile, unlockOrder, upkeepPerSecond,
+  incomePerMinute, millNeeds, outTile, pickTip, tipWait, unlockOrder, upkeepPerSecond,
 } from '../../src/game/rules';
+import type { TipOption } from '../../src/game/rules';
 
 const value = (key: string): number => (config as unknown as Record<string, { value: number }>)[key].value;
 const upkeepOf = (type: string): number => (('upkeep_' + type) in config ? value('upkeep_' + type) : 0);
@@ -97,6 +98,50 @@ describe('running costs', () => {
     expect(chargeUpkeep(upkeep * STEP / 2, upkeep, STEP)).toEqual({ money: 0, broke: true });
     expect(chargeUpkeep(0, upkeep, STEP)).toEqual({ money: 0, broke: true });
     expect(chargeUpkeep(0, 0, STEP)).toEqual({ money: 0, broke: false });
+  });
+});
+
+describe('choosing a crusher to tip at', () => {
+  const cap = value('truck_capacity'), speed = value('truck_speed'), dump = value('truck_dump_time');
+  const hopper = value('crusher_hopper'), rate = value('crusher_rate');
+  const wait = (o: TipOption): number => tipWait(o, cap, cap, speed, dump);
+  const pick = (options: TipOption[]): number | undefined => pickTip(options, cap, cap, speed, dump)?.id;
+  const near: TipOption = { id: 1, tiles: 3, ahead: 0, room: hopper, rate };
+  const far: TipOption = { id: 2, tiles: 30, ahead: 0, room: hopper, rate };
+
+  it('takes the drive alone to an empty crusher with nobody ahead', () => {
+    expect(wait(near)).toBeCloseTo(near.tiles / speed, 9);
+  });
+
+  it('adds the tipping time of each truck ahead', () => {
+    expect(wait({ ...near, ahead: 2 }) - wait(near)).toBeCloseTo(2 * cap * dump, 9);
+  });
+
+  it('adds the time a full hopper takes to make room', () => {
+    expect(wait({ ...near, room: 0 }) - wait(near)).toBeCloseTo(cap / rate, 9);
+  });
+
+  it('never ends at a full crusher that is not crushing', () => {
+    expect(wait({ ...near, room: 0, rate: 0 })).toBe(Infinity);
+    expect(wait({ ...near, rate: 0 })).toBeLessThan(Infinity); // still has room for this load
+  });
+
+  it('picks the nearest when both are free', () => {
+    expect(pick([far, near])).toBe(near.id);
+  });
+
+  it('drives past a jammed crusher to one that is working', () => {
+    expect(pick([{ ...near, room: 0, rate: 0 }, far])).toBe(far.id);
+  });
+
+  it('drives past a long queue when the next crusher is quicker', () => {
+    const queueToFill = Math.ceil(hopper / cap) + 3; // enough trucks ahead to fill the hopper and more
+    expect(pick([{ ...near, ahead: queueToFill }, far])).toBe(far.id);
+  });
+
+  it('still picks the nearest when every crusher is jammed, and none when there is none', () => {
+    expect(pick([{ ...far, room: 0, rate: 0 }, { ...near, room: 0, rate: 0 }])).toBe(near.id);
+    expect(pick([])).toBeUndefined();
   });
 });
 

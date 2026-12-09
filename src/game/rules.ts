@@ -120,6 +120,44 @@ export function millNeeds(crushed: number, coal: number, ironPer: number, coalPe
   return need;
 }
 
+/** A crusher a loaded truck could drive to, as that truck sees it. */
+export interface TipOption {
+  id: number;
+  /** Road tiles to drive to it. */
+  tiles: number;
+  /** Trucks that will tip there before this one. */
+  ahead: number;
+  /** Free space in its hopper. */
+  room: number;
+  /** Ore it crushes a second; 0 while it is jammed or stalled. */
+  rate: number;
+}
+
+/**
+ * Seconds until a truck would start tipping at this crusher: the drive, the trucks ahead of it
+ * tipping, and the hopper making room for all of them. Infinity when the hopper is short of
+ * room and the crusher is not crushing, because that room never comes.
+ */
+export function tipWait(o: TipOption, load: number, capacity: number, speed: number, dumpTime: number): number {
+  const before = o.ahead * capacity;
+  const short = Math.max(0, before + load - o.room);
+  const room = short === 0 ? 0 : o.rate > 0 ? short / o.rate : Infinity;
+  return o.tiles / speed + before * dumpTime + room;
+}
+
+/**
+ * The crusher a loaded truck should drive to: the shortest wait, then the shortest drive, then
+ * the first listed. Null when there is none to reach.
+ */
+export function pickTip(options: TipOption[], load: number, capacity: number, speed: number, dumpTime: number): TipOption | null {
+  let best: TipOption | null = null, bestWait = Infinity;
+  for (const o of options) {
+    const w = tipWait(o, load, capacity, speed, dumpTime);
+    if (!best || w < bestWait || (w === bestWait && o.tiles < best.tiles)) { best = o; bestWait = w; }
+  }
+  return best;
+}
+
 /** Running costs in $ per second: every building's upkeep, then every truck's. */
 export function upkeepPerSecond(buildingTypes: string[], trucks: number, upkeepOf: (type: string) => number): number {
   let u = 0;
