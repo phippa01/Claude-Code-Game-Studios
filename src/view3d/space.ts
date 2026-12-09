@@ -17,6 +17,10 @@ export interface ViewFrame {
   hover: number;
   /** A box being dragged, in cells, and what it will do. */
   box: { x0: number; y0: number; x1: number; y1: number; kind: 'dig' | 'dump' | 'erase' } | null;
+  /** The id of the shovel or truck the player has selected, or -1. */
+  select: number;
+  /** Marked areas to light up while a machine is selected: the one it is sent to, and the one the mouse is over. */
+  areas: { home: number[]; aim: number[] };
   loadTime: number;
   hopperSize: number;
   yardSize: number;

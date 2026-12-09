@@ -1,7 +1,8 @@
 // Playwright: the single-file build opened from disk, driven through the game-state hook
 // (src/hook.ts), the keys and the mouse. npm run smoke runs only the @boot test.
 // Design: design/game-brief.md (the 3D pit: mark the ore, mark a dump, buy a shovel and two
-// trucks, ship contract 1; upgrade the plant, build the steel mill, make steel).
+// trucks, ship contract 1; upgrade the plant, build the steel mill, make steel; select a
+// machine and send it to a marked area).
 import { expect, test, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -205,5 +206,35 @@ test('a mine with coal and the steel mill makes steel and rails it', async ({ pa
   expect(end.coal).toBeGreaterThan(0);
   expect(end.made).toBeGreaterThan(0);
   expect(end.steelShipped).toBeGreaterThan(0);
+  expect(errors).toEqual([]);
+});
+
+test('a shovel picked with Tab is sent to the marked area that is clicked, and X hands it back', async ({ page }) => {
+  // The camera straight above the ore, so the dig box and the click land in the middle of the screen.
+  await open(page, `manual=1&seed=${SEED}&scene=play`);
+  const ore = await outcrop(page);
+  const errors = await open(page, `manual=1&seed=${SEED}&scene=play&cam=${ore.x},${ore.y},${TOP_DOWN.turn},${TOP_DOWN.tilt},${TOP_DOWN.distance}`);
+  /** Where the first shovel has been sent (-1: automatic), and whether that cell is marked to dig. */
+  const sent = (): Promise<{ home: number; marked: boolean }> => page.evaluate(() => {
+    const p = window.game!.state as { shovels: { home: number }[]; plan: Uint8Array };
+    const home = p.shovels[0].home;
+    return { home, marked: home >= 0 && p.plan[home] === 1 };
+  });
+  await key(page, 'Digit1');
+  await drag(page, MID.x - DIG_HALF, MID.y - DIG_HALF, MID.x + DIG_HALF, MID.y + DIG_HALF);
+  await key(page, 'Escape'); // put the tool down: a click now selects and sends
+  await key(page, 'Digit4');
+  const bought = await sent();
+
+  await key(page, 'Tab');
+  await drag(page, MID.x, MID.y, MID.x, MID.y); // a click: down and up on the same spot
+  const afterClick = await sent();
+  await key(page, 'KeyX');
+  const afterX = await sent();
+
+  expect(bought.home).toBe(-1);
+  expect(afterClick.home).toBeGreaterThanOrEqual(0);
+  expect(afterClick.marked).toBe(true);
+  expect(afterX.home).toBe(-1);
   expect(errors).toEqual([]);
 });

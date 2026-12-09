@@ -1,6 +1,7 @@
 // Ironridge Mining Co. in 3D: an open-pit iron ore mine. You mark ground to dig and ground to
 // dump waste on, buy shovels and haul trucks, ship ore by train, upgrade the plant, and build a
-// steel mill that turns ore and coal into steel. The mine's rules are in
+// steel mill that turns ore and coal into steel. Click a shovel or a truck, then a marked area,
+// to send it there. The mine's rules are in
 // src/pit/ (no browser), the 3D drawing in src/view3d/; this file is the controls, the panels
 // drawn over the view, the scenes and the loop. Every value is in data/config.json.
 // Design: design/game-brief.md.
@@ -13,8 +14,8 @@ import { actions, down, hit, mouse, pressed } from './input';
 import { fmtCash, fmtRatio, fmtTonnes } from './pit/format';
 import { pitGuide } from './pit/guide';
 import type { PitGuide, PitMark } from './pit/guide';
-import { CONTRACTS, buildMill, buyShovel, buyTruck, crusherRate, hopperSize, loadRate, loadValue, markDig, markDump, newPit, sellShovel, sellTruck, showcaseMine, starterMine, stepPit, stripRatio, trainSize, upgrade, upgradeCost, upkeep, whyNotDig, yardSize } from './pit/sim';
-import type { Pit, PitCfg, Stage } from './pit/sim';
+import { CONTRACTS, areaCells, areaName, buildMill, buyShovel, buyTruck, crusherRate, hopperSize, loadRate, loadValue, markDig, markDump, newPit, sellShovel, sellTruck, sendTo, showcaseMine, starterMine, stepPit, stripRatio, trainSize, upgrade, upgradeCost, upkeep, whyNotDig, yardSize } from './pit/sim';
+import type { Pit, PitCfg, Shovel, Stage, Truck } from './pit/sim';
 import { COAL, DEPTH, NC, NX, NY, ORE, PLANT, blockKind, cell, inGrid, oreBelow } from './pit/terrain';
 import { H, W, canvas, ctx, hazard, poly, rrect, text, textW } from './screen';
 import type { Action } from './game/types';
@@ -41,6 +42,8 @@ const ui = {
   guide: true, guideRect: null as Rect | null, guideBtn: null as Rect | null,
   /** The plant panel: open or not, where it is, and its buttons. */
   plant: false, plantRect: null as Rect | null, plantBtns: [] as (Rect & { k: PlantKey })[],
+  /** The id of the shovel or truck the player has selected, or -1; its card, and the card's button. */
+  sel: -1, selRect: null as Rect | null, selBtn: null as Rect | null,
   msg: '', msgT: 0,
   /** A camera drag in progress: which button, where it began, and the camera then. */
   drag: null as { b: number; x: number; y: number; yaw: number; pitch: number; tx: number; tz: number } | null,
@@ -65,7 +68,7 @@ function buttonRects(): (Rect & { k: string; n: number })[] {
   const x0 = (W - (BUTTONS.length * BTN_W + (BUTTONS.length - 1) * BTN_GAP)) / 2;
   return BUTTONS.map((b, n) => ({ k: b.k, n, x: x0 + n * (BTN_W + BTN_GAP), y: TB_Y + 12, w: BTN_W, h: TB_H - 20 }));
 }
-const overUI = (x: number, y: number): boolean => y < BAR_H || y > TB_Y - 4 || inRect(ui.guideRect, x, y) || (ui.plant && inRect(ui.plantRect, x, y));
+const overUI = (x: number, y: number): boolean => y < BAR_H || y > TB_Y - 4 || inRect(ui.guideRect, x, y) || (ui.plant && inRect(ui.plantRect, x, y)) || (ui.sel >= 0 && inRect(ui.selRect, x, y));
 
 // ---- What the player does -------------------------------------------------------------------
 function press(k: string): void {
@@ -91,6 +94,84 @@ function applyBox(): void {
   if (!done && why) { say(why); sfx.nope(); } else if (done) sfx.belt();
 }
 const pickAt = (x: number, y: number): number => view.pick(x / W * 2 - 1, 1 - y / H * 2);
+
+// ---- Selecting a machine and sending it to a mining area ------------------------------------
+/** The shovel or truck the player has selected, with its place in the fleet, or null (it may have been sold). */
+function selected(): { kind: 'shovel'; m: Shovel; n: number } | { kind: 'truck'; m: Truck; n: number } | null {
+  const s = pit.shovels.findIndex(o => o.id === ui.sel), t = pit.trucks.findIndex(o => o.id === ui.sel);
+  if (s >= 0) return { kind: 'shovel', m: pit.shovels[s], n: s + 1 };
+  if (t >= 0) return { kind: 'truck', m: pit.trucks[t], n: t + 1 };
+  ui.sel = -1;
+  return null;
+}
+/** The shovel or truck drawn nearest a point of the screen and within a click's reach of it, or -1. */
+function machineAt(x: number, y: number): number {
+  let best = -1, reach = Math.max(30, 2600 / view.cam.dist); // a machine is bigger on screen from close up
+  for (const m of [...pit.shovels, ...pit.trucks]) {
+    const w = view.where(m.id);
+    if (!w) continue;
+    const s = view.project(w.x, w.y + 1, w.z), d = Math.hypot(s.x * W - x, s.y * H - y);
+    if (s.front && d < reach) { reach = d; best = m.id; }
+  }
+  return best;
+}
+/** What a shovel is doing, in words. */
+const shovelState = (sh: Shovel): string => ({ loading: 'LOADING a truck', waiting: 'WAITING for a truck', moving: 'moving to its next block', idle: sh.note || 'no work' })[sh.st];
+/** What a truck is doing, in words. */
+function truckState(tr: Truck): string {
+  const q = tr.st === 'atShovel' ? pit.shovels.find(o => o.id === tr.tgt)?.queue.indexOf(tr.id) ?? 0 : tr.st === 'atCrusher' ? pit.tipQueue.indexOf(tr.id) : tr.st === 'atMill' ? pit.coalQueue.indexOf(tr.id) : 0;
+  const states: Record<Truck['st'], string> = {
+    idle: tr.note || 'looking for work', toShovel: 'driving to a shovel', atShovel: q > 0 ? 'QUEUING at the shovel' : 'being loaded',
+    toCrusher: 'hauling ore to the crusher', atCrusher: q > 0 || pit.hopper >= hopperSize(pit, cfg) ? 'QUEUING at the crusher' : 'tipping ore',
+    toMill: 'hauling coal to the steel mill', atMill: q > 0 || pit.coal >= cfg.coal_bunker ? 'QUEUING at the coal bunker' : 'tipping coal',
+    toDump: 'hauling waste to the dump', atDump: 'tipping waste',
+  };
+  return states[tr.st];
+}
+/** Where a machine has been sent, in words: the area's name, or that it picks its own work. */
+function sentWords(m: Shovel | Truck): string {
+  if (m.home < 0 || !pit.plan[m.home]) return 'automatic';
+  return `sent to the ${areaName(pit, areaCells(pit, m.home))}`;
+}
+/** Selects the next machine after the selected one: shovels first, then trucks. */
+function selectNext(): void {
+  const all = [...pit.shovels, ...pit.trucks];
+  if (!all.length) { say('No machines yet: buy a shovel [4] and trucks [5]'); return; }
+  ui.sel = all[(all.findIndex(o => o.id === ui.sel) + 1) % all.length].id;
+  sfx.belt();
+}
+/** Sends the selected machine to the area a cell is in, or back to automatic with -1. */
+function sendSelected(i: number): void {
+  const why = sendTo(pit, ui.sel, i);
+  if (why) { say(why); sfx.nope(); } else sfx.place();
+}
+/** The card for the selected machine: what it is doing, where it is sent, and how to send it. */
+function drawSelection(): void {
+  const sel = selected();
+  if (!sel) { ui.selRect = null; ui.selBtn = null; return; }
+  const m = sel.m, sent = m.home >= 0 && !!pit.plan[m.home], area = sent ? areaCells(pit, m.home) : [];
+  // sent somewhere with nothing to do there just now, it works elsewhere until there is
+  const at = sel.kind === 'shovel' ? sel.m.tgt : (sel.m.st === 'toShovel' || sel.m.st === 'atShovel' ? pit.shovels.find(o => o.id === sel.m.tgt)?.tgt ?? -1 : -1);
+  const away = sent && at >= 0 && !area.includes(at);
+  const head = `${sel.kind === 'shovel' ? 'SHOVEL' : 'HAUL TRUCK'} ${sel.n} · ${sel.kind === 'shovel' ? shovelState(sel.m) : truckState(sel.m)}`;
+  const where = sent ? `Sent to the ${areaName(pit, area)}${away ? (sel.kind === 'shovel' ? ' (nothing to dig there now: working elsewhere)' : ' (no shovel there now: working elsewhere)') : ''}` : 'Automatic: it goes where the work is';
+  const how = `Click ground marked to dig to send it there · Tab: next machine · V: view it · Esc: done`;
+  const btn = 'AUTOMATIC [X]', bw = sent ? textW(btn, 12, true) + 20 : 0;
+  const w = 28 + Math.max(textW(head, 14, true), textW(where, 14) + (bw ? bw + 14 : 0), textW(how, 12)), h = 74;
+  const x = 12, y = (ui.plant && ui.plantRect ? ui.plantRect.y : TB_Y - 30) - h - 8;
+  rrect(x, y, w, h, 6, 'rgba(14,26,16,0.94)', '#7ef08a', 1.5);
+  ctx.fillStyle = '#7ef08a'; ctx.fillRect(x, y, 5, h);
+  text(head, x + 16, y + 17, 14, '#7ef08a', 'left', true);
+  text(where, x + 16, y + 38, 14, away ? '#ffb38f' : '#f6ecd8', 'left');
+  text(how, x + 16, y + 58, 12, '#a9c4ac', 'left');
+  ui.selRect = { x, y, w, h }; ui.selBtn = null;
+  if (sent) {
+    const b = { x: x + w - bw - 10, y: y + 26, w: bw, h: 24 };
+    rrect(b.x, b.y, b.w, b.h, 4, '#2b241d', '#7ef08a', 1);
+    text(btn, b.x + b.w / 2, b.y + 12, 12, '#f6ecd8', 'center', true);
+    ui.selBtn = b;
+  }
+}
 
 // ---- The plant panel: upgrades and the steel mill -------------------------------------------
 type PlantKey = Stage | 'mill';
@@ -172,7 +253,14 @@ function handleAction(a: Action): void {
   if (a.t === 'up') {
     if (a.b === 0 && ui.box) applyBox();
     // a click on the plant, not a drag, opens its panel
-    else if (a.b === 0 && ui.drag && Math.hypot(a.x - ui.drag.x, a.y - ui.drag.y) < 5 && !overUI(a.x, a.y)) { const i = pickAt(a.x, a.y), at = i >= 0 ? plantAt(i) : null; if (at && at !== 'workshop') ui.plant = true; }
+    else if (a.b === 0 && ui.drag && Math.hypot(a.x - ui.drag.x, a.y - ui.drag.y) < 5 && !overUI(a.x, a.y)) {
+      // a click, not a drag: on a machine it selects it; with one selected, on marked ground it sends it there
+      const id = machineAt(a.x, a.y), i = pickAt(a.x, a.y), at = i >= 0 ? plantAt(i) : null;
+      if (id >= 0) { ui.sel = id; sfx.belt(); }
+      else if (ui.sel >= 0 && selected() && i >= 0 && pit.plan[i]) sendSelected(i);
+      else if (at && at !== 'workshop') ui.plant = true;
+      else if (ui.sel >= 0 && i >= 0) say('That ground is not marked to dig. Esc lets the machine go');
+    }
     ui.drag = null; return;
   }
   // down
@@ -183,6 +271,7 @@ function handleAction(a: Action): void {
   if (a.y < BAR_H) return;
   if (inRect(ui.guideBtn, a.x, a.y)) { ui.guide = !ui.guide; return; }
   if (inRect(ui.guideRect, a.x, a.y)) return;
+  if (ui.sel >= 0 && inRect(ui.selRect, a.x, a.y)) { if (inRect(ui.selBtn, a.x, a.y)) sendSelected(-1); return; }
   if (ui.plant && inRect(ui.plantRect, a.x, a.y)) { for (const b of ui.plantBtns) if (inRect(b, a.x, a.y)) plantBuy(b.k); return; }
   if (!ui.tool) { grab(); return; }
   const i = pickAt(a.x, a.y);
@@ -198,7 +287,10 @@ function clampCam(): void {
 function updatePlay(dt: number): void {
   while (actions.length) handleAction(actions.shift()!);
   BUTTONS.forEach((b, n) => { if (pressed('Digit' + (n + 1))) press(b.k); });
-  if (pressed('Escape')) { if (ui.plant && !ui.tool) ui.plant = false; ui.tool = null; ui.box = null; }
+  if (pressed('Escape')) { if (ui.tool) { ui.tool = null; ui.box = null; } else if (ui.plant) ui.plant = false; else ui.sel = -1; }
+  if (pressed('Tab')) selectNext();
+  if (ui.sel >= 0 && pressed('KeyX') && selected()) sendSelected(-1);
+  if (ui.sel >= 0 && pressed('KeyV')) { const w = view.where(ui.sel); if (w) { view.cam.tx = w.x; view.cam.tz = w.z; } }
   if (ui.plant) for (const row of PLANT_ROWS) if (pressed('Key' + row.key)) plantBuy(row.k);
   if (pressed('KeyG')) { ui.survey = !ui.survey; ui.surveySeen = true; }
   if (pressed('KeyH')) ui.guide = !ui.guide;
@@ -345,22 +437,12 @@ function hoverLines(): string[] | null {
   const i = ui.hover;
   if (i < 0 || ui.box) return null;
   const x = i % NX, y = (i / NX) | 0, perMin = (n: number): string => `${fmtCash(n * 60)}/min`, t = (loads: number): string => fmtTonnes(loads, cfg.truck_payload_t);
+  const sel = ui.tool ? null : selected();
+  if (sel && pit.plan[i] && machineAt(mouse.x, mouse.y) < 0) return [`Click: send ${sel.kind === 'shovel' ? 'Shovel' : 'Haul Truck'} ${sel.n} here`, `the ${areaName(pit, areaCells(pit, i))}`];
   const sh = pit.shovels.find(o => o.x === x && o.y === y);
-  if (sh) {
-    const st = { loading: 'LOADING a truck', waiting: 'WAITING for a truck', moving: 'moving to its next block', idle: sh.note || 'no work' }[sh.st];
-    return ['Shovel', st, `loading ${Math.round(sh.util * 100)}% of the last half minute`, `${sh.queue.length} truck${sh.queue.length === 1 ? '' : 's'} here · running cost ${perMin(cfg.upkeep_shovel)}`];
-  }
+  if (sh) return ['Shovel', shovelState(sh), `loading ${Math.round(sh.util * 100)}% of the last half minute`, `${sh.queue.length} truck${sh.queue.length === 1 ? '' : 's'} here · running cost ${perMin(cfg.upkeep_shovel)}`, `${sentWords(sh)} · click it to send it somewhere`];
   const tr = pit.trucks.find(o => o.x === x && o.y === y);
-  if (tr) {
-    const q = tr.st === 'atShovel' ? pit.shovels.find(o => o.id === tr.tgt)?.queue.indexOf(tr.id) ?? 0 : tr.st === 'atCrusher' ? pit.tipQueue.indexOf(tr.id) : tr.st === 'atMill' ? pit.coalQueue.indexOf(tr.id) : 0;
-    const states: Record<typeof tr.st, string> = {
-      idle: tr.note || 'looking for work', toShovel: 'driving to a shovel', atShovel: q > 0 ? 'QUEUING at the shovel' : 'being loaded',
-      toCrusher: 'hauling ore to the crusher', atCrusher: q > 0 || pit.hopper >= hopperSize(pit, cfg) ? 'QUEUING at the crusher' : 'tipping ore',
-      toMill: 'hauling coal to the steel mill', atMill: q > 0 || pit.coal >= cfg.coal_bunker ? 'QUEUING at the coal bunker' : 'tipping coal',
-      toDump: 'hauling waste to the dump', atDump: 'tipping waste',
-    };
-    return ['Haul Truck', states[tr.st], tr.load ? `carrying ${t(1)} of ${tr.load === 'ore' ? 'iron ore' : tr.load === 'coal' ? 'coal' : 'waste rock'}` : 'empty', `running cost ${perMin(cfg.upkeep_haul_truck)}`];
-  }
+  if (tr) return ['Haul Truck', truckState(tr), tr.load ? `carrying ${t(1)} of ${tr.load === 'ore' ? 'iron ore' : tr.load === 'coal' ? 'coal' : 'waste rock'}` : 'empty', `running cost ${perMin(cfg.upkeep_haul_truck)}`, `${sentWords(tr)} · click it to send it somewhere`];
   const at = plantAt(i), click = 'click to open PLANT [8]';
   if (at === 'crusher') return [`ROM Crusher · level ${pit.lvl.crusher}`, `hopper ${pit.hopper} / ${hopperSize(pit, cfg)} loads · crushes ${t(crusherRate(pit, cfg) * 60)} a minute`, `${pit.belt.length} load${pit.belt.length === 1 ? '' : 's'} on the conveyor to the stockyard`, `${pit.tipQueue.length} truck${pit.tipQueue.length === 1 ? '' : 's'} at the tip · plant cost ${perMin(cfg.upkeep_plant)}`, click];
   if (at === 'yard') return [`Stockyard · level ${pit.lvl.yard}`, `${t(pit.stock)} of crushed ore, room for ${t(yardSize(pit, cfg))}`, pit.stock + pit.belt.length >= yardSize(pit, cfg) ? 'FULL: the crusher has stopped' : 'waiting for a train', click];
@@ -447,14 +529,15 @@ function drawHUD(t: number): void {
     const tw = Math.max(...lines.map((l, i) => textW(l, i ? 14 : 15, i === 0))) + 22, th = lines.length * 20 + 12;
     const x = Math.min(W - tw - 8, mouse.x + 18), y = Math.max(BAR_H + 6, Math.min(TB_Y - th - 34, mouse.y + 18));
     rrect(x, y, tw, th, 5, 'rgba(18,14,10,0.95)', '#4a3d2e', 1);
-    lines.forEach((l, i) => text(l, x + 11, y + 16 + i * 20, i ? 14 : 15, i === 0 ? '#f2c21b' : /WAITING|QUEUING|MARKED TO DIG, waiting|IRON ORE|COAL$|FULL|RUNNING|^click/.test(l) ? (l.includes('IRON ORE') ? '#c9b6ff' : l.endsWith('COAL') ? '#8fe6dd' : l.startsWith('RUNNING') ? '#7ef08a' : l.startsWith('click') ? '#a99c86' : '#ff9a7a') : '#efe4d0', 'left', i === 0));
+    lines.forEach((l, i) => text(l, x + 11, y + 16 + i * 20, i ? 14 : 15, i === 0 ? '#f2c21b' : /WAITING|QUEUING|MARKED TO DIG, waiting|IRON ORE|COAL$|FULL|RUNNING|^click| · click it /.test(l) ? (l.includes('IRON ORE') ? '#c9b6ff' : l.endsWith('COAL') ? '#8fe6dd' : l.startsWith('RUNNING') ? '#7ef08a' : l.startsWith('click') || l.includes(' · click it ') ? '#a99c86' : '#ff9a7a') : '#efe4d0', 'left', i === 0));
   }
   if (ui.plant) drawPlantPanel(); else ui.plantRect = null;
+  drawSelection();
   // the toolbar
   ctx.fillStyle = 'rgba(22,17,13,0.95)'; ctx.fillRect(0, TB_Y, W, TB_H);
   hazard(0, TB_Y, W, 4);
   ctx.fillStyle = 'rgba(14,11,8,0.72)'; ctx.fillRect(W / 2 - 520, TB_Y - 26, 1040, 24);
-  text('drag: move the view · right-drag or Q/E: turn · wheel: zoom · G: survey · F: speed · 8: plant · Esc: put tool down · Space: pause · M: mute · H: guide', W / 2, TB_Y - 14, 13, '#e8dcc6', 'center');
+  text('drag: move · right-drag or Q/E: turn · wheel: zoom · click a machine, then a dig area: send it there · G: survey · F: speed · 8: plant · Space: pause · H: guide', W / 2, TB_Y - 14, 13, '#e8dcc6', 'center');
   for (const r of buttonRects()) {
     const b = BUTTONS[r.n], sel = ui.tool === r.k || (r.k === 'plant' && ui.plant), glowing = ui.guide && g.tool === r.k && !sel;
     const glow = glowing ? 0.5 + Math.sin(t * 6) * 0.5 : 0;
@@ -482,7 +565,7 @@ function titleScene(): void {
 }
 function start(): void {
   pit = newPit(cfg, seedFrom(CONFIG.seed));
-  ui.tool = null; ui.box = null; ui.survey = false; ui.surveySeen = false; ui.speed = 1; ui.msgT = 0; ui.drag = null; ui.plant = false;
+  ui.tool = null; ui.box = null; ui.survey = false; ui.surveySeen = false; ui.speed = 1; ui.msgT = 0; ui.drag = null; ui.plant = false; ui.sel = -1;
   actions.length = 0;
   // the opening view: from the south, the ore on the left and the plant on the right
   const o = outcropCell();
@@ -524,7 +607,9 @@ function drawFrame(): void {
   const t = clock.now();
   fitView();
   ui.hover = scene !== 'title' && mouse.over && !overUI(mouse.x, mouse.y) && !ui.drag ? pickAt(mouse.x, mouse.y) : -1;
-  view.sync(pit, { time: t, survey: ui.survey, hover: ui.tool || ui.hover < 0 ? ui.hover : -1, box: ui.box, loadTime: cfg.shovel_load_time, hopperSize: hopperSize(pit, cfg), yardSize: yardSize(pit, cfg), trainSize: trainSize(pit, cfg), trainTravel: cfg.train_travel, conveyorTime: cfg.conveyor_time, coalBunker: cfg.coal_bunker, steelYard: cfg.steel_yard_capacity });
+  const chosen = scene === 'title' ? null : selected();
+  const areas = { home: chosen ? areaCells(pit, chosen.m.home) : [], aim: chosen && !ui.tool && ui.hover >= 0 && pit.plan[ui.hover] ? areaCells(pit, ui.hover) : [] };
+  view.sync(pit, { time: t, survey: ui.survey, select: chosen ? ui.sel : -1, areas, hover: ui.tool || ui.hover < 0 ? ui.hover : -1, box: ui.box, loadTime: cfg.shovel_load_time, hopperSize: hopperSize(pit, cfg), yardSize: yardSize(pit, cfg), trainSize: trainSize(pit, cfg), trainTravel: cfg.train_travel, conveyorTime: cfg.conveyor_time, coalBunker: cfg.coal_bunker, steelYard: cfg.steel_yard_capacity });
   view.render();
   ctx.clearRect(0, 0, W, H);
   // the corners fall away a little, like a photograph

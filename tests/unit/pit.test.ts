@@ -3,8 +3,8 @@
 import { describe, expect, it } from 'vitest';
 import config from '../../data/config.json';
 import {
-  CONTRACTS, buildMill, buyShovel, buyTruck, crusherRate, hopperSize, loadRate, loadValue, markDig, markDump, newPit, showcaseMine, starterMine, stepPit, stripRatio,
-  trainSize, upgrade, upgradeCost, upkeep, whyNotDig, yardSize,
+  CONTRACTS, areaCells, areaName, buildMill, buyShovel, buyTruck, crusherRate, hopperSize, loadRate, loadValue, markDig, markDump, newPit, showcaseMine, starterMine, stepPit, stripRatio,
+  sendTo, trainSize, upgrade, upgradeCost, upkeep, whyNotDig, yardSize,
 } from '../../src/pit/sim';
 import type { Pit, PitCfg } from '../../src/pit/sim';
 import {
@@ -316,5 +316,91 @@ describe('coal and the steel mill', () => {
     const onTrucks = (k: string): number => p.trucks.filter(t => t.load === k).length;
     expect(p.moved.coal).toBe(onTrucks('coal') + p.coal + p.made * cfg.steel_coal_loads);
     expect(p.moved.ore).toBe(onTrucks('ore') + p.hopper + p.belt.length + p.stock + p.millOre + p.shipped + p.made * cfg.steel_ore_loads);
+  });
+});
+
+describe('sending machines to a mining area', () => {
+  /** A second area to dig, well clear of the starter pit, its dump and the plant: waste only. */
+  const CUT = { x0: 33, y0: 37, x1: 38, y1: 41 }, IN_CUT = cell(35, 39);
+  /** A starter mine with that second area marked. */
+  function twoAreas(trucks: number): Pit {
+    const p = newPit(cfg, config.seed);
+    p.money += cfg.cost_shovel + trucks * cfg.cost_haul_truck;
+    starterMine(p, cfg, trucks);
+    for (let y = CUT.y0; y <= CUT.y1; y++) for (let x = CUT.x0; x <= CUT.x1; x++) markDig(p, cell(x, y), true);
+    return p;
+  }
+  const inCut = (p: Pit, i: number): boolean => i >= 0 && areaCells(p, IN_CUT).includes(i);
+
+  it('names an area by what lies in it', () => {
+    const p = twoAreas(1);
+    let ore = -1, coal = -1;
+    for (let i = 0; i < NC; i++) { if (ore < 0 && blockKind(p, i) === 'ore') ore = i; if (coal < 0 && blockKind(p, i) === 'coal') coal = i; }
+    markDig(p, coal, true);
+
+    expect(areaName(p, areaCells(p, ore))).toBe('iron ore pit');
+    expect(areaName(p, areaCells(p, coal))).toBe('coal pit');
+    expect(areaName(p, areaCells(p, IN_CUT))).toBe('waste cut');
+    expect(areaCells(p, FIELD)).toEqual([]); // not marked: no area
+  });
+
+  it('moves a shovel from the pit it chose to the area it is sent to, and keeps it there', () => {
+    const p = twoAreas(3), sh = p.shovels[0];
+    run(p, 30);
+    const chose = sh.tgt;
+
+    const why = sendTo(p, sh.id, IN_CUT);
+    run(p, 60);
+    const after = sh.tgt;
+    run(p, 90);
+
+    expect(why).toBe('');
+    expect(inCut(p, chose)).toBe(false); // left alone it went for the ore
+    expect(inCut(p, after)).toBe(true);
+    expect(inCut(p, sh.tgt)).toBe(true);
+    expect(p.h[IN_CUT] < 0 || p.left[IN_CUT] > 0 || areaCells(p, IN_CUT).some(i => p.h[i] < 0)).toBe(true); // and it dug there
+  });
+
+  it('has a truck sent to an area loaded only by the shovel working there', () => {
+    const p = twoAreas(4);
+    buyShovel(p, cfg);
+    run(p, 60); // one shovel in each area by now
+    const tr = p.trucks[0], seen: boolean[] = [];
+
+    sendTo(p, tr.id, IN_CUT);
+    for (let n = 0; n < 240 * 60; n++) {
+      stepPit(p, cfg, STEP); p.events.length = 0;
+      if (tr.st === 'toShovel' || tr.st === 'atShovel') seen.push(inCut(p, p.shovels.find(o => o.id === tr.tgt)!.tgt));
+    }
+
+    expect(p.shovels.some(o => inCut(p, o.tgt))).toBe(true);
+    expect(seen.length).toBeGreaterThan(60);
+    expect(seen.every(Boolean)).toBe(true);
+  });
+
+  it('lets a sent machine work elsewhere when its area is cleared, and drops the mark', () => {
+    const p = twoAreas(3), sh = p.shovels[0], tr = p.trucks[0];
+    sendTo(p, sh.id, IN_CUT); sendTo(p, tr.id, IN_CUT);
+    run(p, 40);
+
+    for (let y = CUT.y0; y <= CUT.y1; y++) for (let x = CUT.x0; x <= CUT.x1; x++) markDig(p, cell(x, y), false);
+    const ore = p.moved.ore;
+    run(p, 120);
+
+    expect([sh.home, tr.home]).toEqual([-1, -1]);
+    expect(sh.tgt).toBeGreaterThanOrEqual(0);
+    expect(p.moved.ore + p.moved.waste).toBeGreaterThan(ore);
+  });
+
+  it('hands a machine back to automatic with -1, and refuses unmarked ground or a machine that is gone', () => {
+    const p = twoAreas(2), sh = p.shovels[0];
+    sendTo(p, sh.id, IN_CUT);
+
+    const back = sendTo(p, sh.id, -1), unmarked = sendTo(p, sh.id, FIELD), gone = sendTo(p, 9999, IN_CUT);
+
+    expect(back).toBe('');
+    expect(sh.home).toBe(-1);
+    expect(unmarked).toBe('Send it to ground marked to dig');
+    expect(gone).toBe('That machine has been sold');
   });
 });

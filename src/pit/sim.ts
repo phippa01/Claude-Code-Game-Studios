@@ -7,8 +7,8 @@
 // Design: design/game-brief.md.
 
 import {
-  DX4, DY4, NC, NX, PLANT, blockKind, canDrive, cell, driveField, inGrid, makeGround, moveTime, pathFrom,
-  whyNotDump, whyNotMine,
+  COAL, DX4, DY4, NC, NX, ORE, PLANT, blockKind, canDrive, cell, driveField, inGrid, makeGround, moveTime, pathFrom,
+  oreBelow, whyNotDump, whyNotMine,
 } from './terrain';
 import type { Field, Ground, GroundCfg, Kind } from './terrain';
 
@@ -81,6 +81,8 @@ export interface Shovel {
   tgt: number; stand: number;
   /** The last cell it dug: the pit it belongs to, which it stays in while there is work there. -1 before its first. */
   pit: number;
+  /** A marked cell of the area the player sent it to, or -1 while it picks its own work. */
+  home: number;
   st: 'idle' | 'moving' | 'waiting' | 'loading';
   /** Seconds into the load in progress, or until it looks for work again. */
   t: number;
@@ -100,6 +102,8 @@ export interface Truck {
   path: number[];
   st: 'idle' | 'toShovel' | 'atShovel' | 'toCrusher' | 'atCrusher' | 'toMill' | 'atMill' | 'toDump' | 'atDump';
   load: Kind | null;
+  /** A marked cell of the area the player sent it to, or -1 while it goes wherever it is loaded soonest. */
+  home: number;
   /** The shovel's id, or the dump cell, it is heading for; -1 for none. */
   tgt: number;
   t: number;
@@ -228,7 +232,7 @@ export function markDump(p: Pit, i: number, on: boolean): string {
 export function buyShovel(p: Pit, c: PitCfg): string {
   if (p.money < c.cost_shovel) return 'Not enough cash for a shovel';
   p.money -= c.cost_shovel;
-  p.shovels.push({ id: p.nextId++, x: PLANT.yard.x, y: PLANT.yard.y, s: 0, path: [], tgt: -1, stand: -1, pit: -1, st: 'idle', t: 0, util: 0, queue: [], note: '', ang: Math.PI });
+  p.shovels.push({ id: p.nextId++, x: PLANT.yard.x, y: PLANT.yard.y, s: 0, path: [], tgt: -1, stand: -1, pit: -1, home: -1, st: 'idle', t: 0, util: 0, queue: [], note: '', ang: Math.PI });
   return '';
 }
 
@@ -236,7 +240,7 @@ export function buyShovel(p: Pit, c: PitCfg): string {
 export function buyTruck(p: Pit, c: PitCfg): string {
   if (p.money < c.cost_haul_truck) return 'Not enough cash for a haul truck';
   p.money -= c.cost_haul_truck;
-  p.trucks.push({ id: p.nextId++, x: PLANT.yard.x, y: PLANT.yard.y, s: 0, path: [], st: 'idle', load: null, tgt: -1, t: 0, wait: 0, tip: 0, note: '', ang: Math.PI });
+  p.trucks.push({ id: p.nextId++, x: PLANT.yard.x, y: PLANT.yard.y, s: 0, path: [], st: 'idle', load: null, home: -1, tgt: -1, t: 0, wait: 0, tip: 0, note: '', ang: Math.PI });
   return '';
 }
 
@@ -309,6 +313,56 @@ function patches(p: Pit): Int16Array {
   return reg;
 }
 
+/** The cells of the marked area a cell is in: one pit. Empty when the cell is not marked to dig. */
+export function areaCells(p: Pit, i: number): number[] {
+  if (i < 0 || !p.plan[i]) return [];
+  const reg = patches(p), out: number[] = [];
+  for (let j = 0; j < NC; j++) if (reg[j] === reg[i]) out.push(j);
+  return out;
+}
+
+/** What a marked area is, from what lies in it: 'iron ore pit', 'coal pit', 'ore and coal pit' or 'waste cut'. */
+export function areaName(p: Pit, cells: number[]): string {
+  let ore = false, coal = false;
+  for (const i of cells) { if (oreBelow(p, i, ORE) >= 0) ore = true; if (oreBelow(p, i, COAL) >= 0) coal = true; }
+  return ore && coal ? 'ore and coal pit' : ore ? 'iron ore pit' : coal ? 'coal pit' : 'waste cut';
+}
+
+/**
+ * Where a machine's sent-to mark stands now: the cell itself while it is still marked to dig,
+ * a marked cell beside it when that one has been dug out or cleared, or -1 when the area is gone.
+ */
+function anchor(p: Pit, i: number): number {
+  if (i < 0 || p.plan[i]) return i;
+  const x = i % NX, y = (i / NX) | 0;
+  for (let r = 1; r <= 2; r++) for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) if (inGrid(x + dx, y + dy) && p.plan[cell(x + dx, y + dy)]) return cell(x + dx, y + dy);
+  return -1;
+}
+
+/**
+ * Sends a shovel or a haul truck (by id) to work the marked area cell i is in, or with i = -1
+ * hands it back to automatic dispatch. A shovel digs there while there is anything to dig; a
+ * truck is loaded by the shovels there while one is working there. With nothing to do in the
+ * area, either works elsewhere until there is. Returns why not, or ''.
+ */
+export function sendTo(p: Pit, id: number, i: number): string {
+  const sh = p.shovels.find(o => o.id === id), tr = p.trucks.find(o => o.id === id);
+  if (!sh && !tr) return 'That machine has been sold';
+  if (i >= 0 && !p.plan[i]) return 'Send it to ground marked to dig';
+  const reg = patches(p);
+  if (sh) {
+    sh.home = i;
+    if (i >= 0 && sh.tgt >= 0 && reg[sh.tgt] !== reg[i]) { sh.tgt = -1; sh.stand = -1; sh.t = 0; } // leave the block it is on; stepShovel lets its trucks go
+  }
+  if (tr) {
+    tr.home = i;
+    const at = tr.st === 'toShovel' || tr.st === 'atShovel' ? p.shovels.find(o => o.id === tr.tgt) : undefined;
+    const elsewhere = i >= 0 && at !== undefined && at.tgt >= 0 && reg[at.tgt] !== reg[i], beingLoaded = at !== undefined && tr.st === 'atShovel' && at.queue[0] === tr.id;
+    if (elsewhere && !beingLoaded) { leaveQueues(p, tr.id); tr.st = 'idle'; tr.t = 0; tr.tgt = -1; }
+  }
+  return '';
+}
+
 /** Sells a haul truck for part of its price: an empty one if there is one. Returns why not, or ''. */
 export function sellTruck(p: Pit, c: PitCfg): string {
   if (!p.trucks.length) return 'No haul truck to sell';
@@ -369,14 +423,16 @@ function advance(p: Pit, v: { x: number; y: number; s: number; path: number[]; a
 
 /**
  * The best block for a shovel to dig next. A shovel stays in its own pit while there is work
- * there, and a shovel with no pit takes one no other shovel is in before it joins one. Within
+ * there, and a shovel with no pit takes one no other shovel is in before it joins one. An area
+ * the player sent the shovel to comes before all of that, while it has anything to dig. Within
  * the pit, exposed ore or coal comes first (it pays, waste only costs). Among waste, the
  * block nearest to marked ore or coal that a wall still blocks: that is the waste that
  * uncovers it soonest, and digging it rings it with benches. Then the highest bench, then the
  * nearest.
  */
 function pickWork(p: Pit, sh: Shovel, f: Field): { tgt: number; stand: number } | null {
-  const reg = patches(p), home = sh.pit >= 0 ? reg[sh.pit] : 0, taken = new Set<number>();
+  sh.home = anchor(p, sh.home);
+  const reg = patches(p), sent = sh.home >= 0 ? reg[sh.home] : 0, home = sh.pit >= 0 ? reg[sh.pit] : 0, taken = new Set<number>();
   for (const o of p.shovels) if (o !== sh && o.pit >= 0 && reg[o.pit]) taken.add(reg[o.pit]);
   const pays = (i: number): boolean => { const k = blockKind(p, i); return k === 'ore' || (k === 'coal' && p.mill); };
   const blocked: number[] = [];
@@ -402,7 +458,7 @@ function pickWork(p: Pit, sh: Shovel, f: Field): { tgt: number; stand: number } 
     }
     return best;
   };
-  return (home ? bestIn(r => r === home) : null) ?? bestIn(r => !taken.has(r)) ?? bestIn(() => true);
+  return (sent ? bestIn(r => r === sent) : null) ?? (home ? bestIn(r => r === home) : null) ?? bestIn(r => !taken.has(r)) ?? bestIn(() => true);
 }
 
 function stepShovel(p: Pit, c: PitCfg, sh: Shovel, dt: number): void {
@@ -457,15 +513,23 @@ function stepShovel(p: Pit, c: PitCfg, sh: Shovel, dt: number): void {
 
 // ---- Trucks ---------------------------------------------------------------------------------
 
-/** Sends an empty truck to the shovel where it will be loaded soonest: the drive, then the trucks ahead. */
+/**
+ * Sends an empty truck to the shovel where it will be loaded soonest: the drive, then the trucks
+ * ahead. A truck the player sent to an area takes only the shovels working there, while any is.
+ */
 function seekShovel(p: Pit, c: PitCfg, tr: Truck, f: Field, not?: Shovel): boolean {
+  tr.home = anchor(p, tr.home);
+  const reg = tr.home >= 0 ? patches(p) : null, sent = reg ? reg[tr.home] : 0;
   let best: Shovel | null = null, bw = Infinity;
-  for (const sh of p.shovels) {
-    if (sh === not || sh.tgt < 0 || f.time[sh.stand] === Infinity) continue;
-    let ahead = sh.queue.length;
-    for (const o of p.trucks) if (o !== tr && o.st === 'toShovel' && o.tgt === sh.id) ahead++;
-    const w = f.time[sh.stand] + ahead * c.shovel_load_time;
-    if (w < bw) { bw = w; best = sh; }
+  for (const only of sent ? [true, false] : [false]) {
+    for (const sh of p.shovels) {
+      if (sh === not || sh.tgt < 0 || f.time[sh.stand] === Infinity || (only && reg![sh.tgt] !== sent)) continue;
+      let ahead = sh.queue.length;
+      for (const o of p.trucks) if (o !== tr && o.st === 'toShovel' && o.tgt === sh.id) ahead++;
+      const w = f.time[sh.stand] + ahead * c.shovel_load_time;
+      if (w < bw) { bw = w; best = sh; }
+    }
+    if (best) break;
   }
   if (!best) return false;
   tr.st = 'toShovel'; tr.tgt = best.id; tr.path = pathFrom(f, best.stand) ?? []; tr.s = 0; tr.note = ''; tr.wait = 0;
@@ -536,7 +600,8 @@ function stepTruck(p: Pit, c: PitCfg, tr: Truck, dt: number): void {
           tr.wait = 0;
           const f = driveField(p, here, false, c);
           let other = Infinity;
-          for (const o of p.shovels) if (o !== sh && o.tgt >= 0) { let ahead = o.queue.length; for (const q of p.trucks) if (q.st === 'toShovel' && q.tgt === o.id) ahead++; other = Math.min(other, f.time[o.stand] + ahead * c.shovel_load_time); }
+          const reg = tr.home >= 0 ? patches(p) : null, stay = reg !== null && reg[tr.home] > 0 && reg[sh.tgt] === reg[tr.home]; // sent here: only another shovel of this area will do
+          for (const o of p.shovels) if (o !== sh && o.tgt >= 0 && !(stay && reg![o.tgt] !== reg![tr.home])) { let ahead = o.queue.length; for (const q of p.trucks) if (q.st === 'toShovel' && q.tgt === o.id) ahead++; other = Math.min(other, f.time[o.stand] + ahead * c.shovel_load_time); }
           if (other < place * c.shovel_load_time) { leaveQueues(p, tr.id); seekShovel(p, c, tr, f, sh); }
         }
       }

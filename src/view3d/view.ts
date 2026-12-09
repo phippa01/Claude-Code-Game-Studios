@@ -50,6 +50,8 @@ export function createView(canvas: HTMLCanvasElement): {
   pick(ndcX: number, ndcY: number): number;
   project(x: number, y: number, z: number): { x: number; y: number; front: boolean };
   top(p: Pit, i: number): { x: number; y: number; z: number };
+  /** Where a shovel or truck is drawn, by its id, or null when it has no model yet. */
+  where(id: number): { x: number; y: number; z: number } | null;
 } {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap;
@@ -115,6 +117,9 @@ export function createView(canvas: HTMLCanvasElement): {
   const overlayMat = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.55, depthWrite: false, side: THREE.DoubleSide });
   const overlay = new THREE.Mesh(new THREE.BufferGeometry(), overlayMat); overlay.renderOrder = 2; scene.add(overlay);
   let overlayKey = '';
+  // a ring on the ground round the machine the player has selected
+  const ring = new THREE.Mesh(new THREE.RingGeometry(2.3, 2.75, 40), new THREE.MeshBasicMaterial({ color: '#7ef08a', transparent: true, opacity: 0.95, depthTest: false, side: THREE.DoubleSide, toneMapped: false }));
+  ring.rotation.x = -Math.PI / 2; ring.renderOrder = 3; ring.visible = false; scene.add(ring);
 
   // what grows and lies on the country: spinifex, gum trees and loose rock. On the map they go where the ground is disturbed
   const SCRUB = 1000, TREES = 300, ROCKS = 280;
@@ -260,7 +265,7 @@ export function createView(canvas: HTMLCanvasElement): {
   }
 
   function rebuildOverlay(p: Pit, f: ViewFrame): void {
-    const key = `${f.hover}:${f.box ? `${f.box.x0},${f.box.y0},${f.box.x1},${f.box.y1},${f.box.kind}` : ''}:${p.ver}`;
+    const key = `${f.hover}:${f.box ? `${f.box.x0},${f.box.y0},${f.box.x1},${f.box.y1},${f.box.kind}` : ''}:${p.ver}:${f.areas.home.length},${f.areas.home[0] ?? -1}:${f.areas.aim.length},${f.areas.aim[0] ?? -1}`;
     if (key === overlayKey) return;
     overlayKey = key;
     const pos: number[] = [], colr: number[] = [];
@@ -272,7 +277,10 @@ export function createView(canvas: HTMLCanvasElement): {
     if (f.box) {
       const k = f.box.kind === 'dig' ? C.plan : f.box.kind === 'dump' ? C.dump : col('#ff6a52');
       for (let y = Math.min(f.box.y0, f.box.y1); y <= Math.max(f.box.y0, f.box.y1); y++) for (let x = Math.min(f.box.x0, f.box.x1); x <= Math.max(f.box.x0, f.box.x1); x++) if (inGrid(x, y)) add(cell(x, y), k, 0.08);
-    } else if (f.hover >= 0) add(f.hover, col('#ffffff'), 0.08);
+    } else if (f.hover >= 0 && !f.areas.aim.length) add(f.hover, col('#ffffff'), 0.08);
+    // the area a selected machine is sent to (soft green), and the one a click would send it to (bright)
+    for (const i of f.areas.home) if (!f.areas.aim.includes(i)) add(i, col('#3f9e58'), 0.06);
+    for (const i of f.areas.aim) add(i, col('#4dff74'), 0.1);
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
     g.setAttribute('color', new THREE.Float32BufferAttribute(colr, 3));
@@ -385,6 +393,9 @@ export function createView(canvas: HTMLCanvasElement): {
       }
       dust.instanceMatrix.needsUpdate = true;
       plant.sync(p, f);
+      const chosen = trucks.get(f.select) ?? shovels.get(f.select);
+      ring.visible = !!chosen;
+      if (chosen) { ring.position.set(chosen.position.x, chosen.position.y + 0.12, chosen.position.z); ring.scale.setScalar((shovels.has(f.select) ? 1.25 : 1) * (1 + 0.06 * Math.sin(f.time * 6))); }
       clouds.forEach((g, k) => { g.position.x = ((g.userData.x as number) + f.time * (2 + k % 3) + 1300) % 2600 - 1300; });
       const cp = Math.cos(cam.pitch);
       camera.position.set(cam.tx + cam.dist * cp * Math.sin(cam.yaw), cam.dist * Math.sin(cam.pitch), cam.tz + cam.dist * cp * Math.cos(cam.yaw));
@@ -409,5 +420,6 @@ export function createView(canvas: HTMLCanvasElement): {
       return { x: (v3.x + 1) / 2, y: (1 - v3.y) / 2, front: v3.z < 1 };
     },
     top(p, i) { return { x: wx(i % NX) + CELL / 2, y: p.h[i] * BENCH, z: wz((i / NX) | 0) + CELL / 2 }; },
+    where(id) { const g = trucks.get(id) ?? shovels.get(id); return g ? { x: g.position.x, y: g.position.y, z: g.position.z } : null; },
   };
 }
