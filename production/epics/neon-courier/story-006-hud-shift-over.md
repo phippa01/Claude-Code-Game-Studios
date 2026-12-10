@@ -1,13 +1,13 @@
 # Story 006: Timer, score and shift-over screen with restart
 
 > **Epic**: Neon Courier
-> **Status**: Ready
+> **Status**: In Progress
 > **Layer**: Presentation
 > **Type**: UI
 > **Estimate**: M
 > **Build step**: core
 > **Manifest Version**: N/A (minimal — no control manifest)
-> **Last Updated**: [set by /dev-story when implementation begins]
+> **Last Updated**: 2026-12-10
 
 ## Context
 
@@ -55,12 +55,8 @@
 
 ## Files
 
-- `Assets/UI/HUD.uxml`
-- `Assets/UI/HUD.uss`
-- `Assets/UI/ShiftOver.uxml`
-- `Assets/Scripts/UI/HudController.cs`
-
----
+- `Assets/Scripts/UI/GameHUD.cs` — clock, deliveries, distance, speed, boost bar, pop-ups, Shift Over screen, restart
+- `Assets/Editor/NeonCityBuilder.cs` — one-click builder (menu Neon Courier > Build Neon City (Full Game)) — adds the HUD to the scene
 
 ## QA Test Cases
 

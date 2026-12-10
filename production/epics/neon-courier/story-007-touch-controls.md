@@ -1,13 +1,13 @@
 # Story 007: Touch controls for mobile
 
 > **Epic**: Neon Courier
-> **Status**: Ready
+> **Status**: In Progress
 > **Layer**: Presentation
 > **Type**: UI
 > **Estimate**: M
 > **Build step**: core
 > **Manifest Version**: N/A (minimal — no control manifest)
-> **Last Updated**: [set by /dev-story when implementation begins]
+> **Last Updated**: 2026-12-10
 
 ## Context
 
@@ -55,11 +55,8 @@
 
 ## Files
 
-- `Assets/Scripts/Input/TouchControls.cs`
-- `Assets/UI/TouchControls.uxml`
-- `Assets/UI/TouchControls.uss`
-
----
+- `Assets/Scripts/UI/TouchCarInput.cs` — on-screen steer, drift and boost buttons; auto-accelerate
+- `Assets/Editor/NeonCityBuilder.cs` — one-click builder (menu Neon Courier > Build Neon City (Full Game)) — adds touch input to the car
 
 ## QA Test Cases
 

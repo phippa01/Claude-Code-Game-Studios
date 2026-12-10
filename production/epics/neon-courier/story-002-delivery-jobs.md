@@ -1,13 +1,13 @@
 # Story 002: Delivery jobs, shift clock and waypoint arrow
 
 > **Epic**: Neon Courier
-> **Status**: Ready
+> **Status**: In Progress
 > **Layer**: Core
 > **Type**: Logic
 > **Estimate**: M
 > **Build step**: core
 > **Manifest Version**: N/A (minimal — no control manifest)
-> **Last Updated**: [set by /dev-story when implementation begins]
+> **Last Updated**: 2026-12-10
 
 ## Context
 
@@ -57,14 +57,14 @@
 
 ## Files
 
-- `Assets/Scripts/Delivery/ShiftClock.cs`
-- `Assets/Scripts/Delivery/DeliveryManager.cs`
-- `Assets/Scripts/Delivery/DeliveryTuning.cs` (ScriptableObject)
-- `Assets/Scripts/Delivery/WaypointArrow.cs`
-- `Assets/Data/DeliveryTuning.asset`
-- `Assets/Tests/EditMode/ShiftClockTests.cs` (optional: tests waived at `qa.level: minimal`)
-
----
+- `Assets/Editor/NeonCityBuilder.cs` — one-click builder (menu Neon Courier > Build Neon City (Full Game)) — creates the drop-off points, beacon and arrow
+- `Assets/Scripts/Game/GameTuning.cs` — shift, job, crash, traffic and near-miss values (ScriptableObject; asset `Assets/Data/GameTuning.asset`)
+- `Assets/Scripts/Game/ShiftManager.cs` — shift clock, job assignment, time bonus, best score, restart
+- `Assets/Scripts/Game/DropOffPoint.cs` — trigger that completes a delivery
+- `Assets/Scripts/Game/DeliveryArrow.cs` — arrow over the car pointing at the target
+- `Assets/Scripts/Game/CrashDetector.cs` — crash time penalty
+- `Assets/Scripts/FX/BeaconPulse.cs` — pulsing amber beacon
+- `Assets/Scripts/Car/CarController.cs` — modified: `Locked` flag stops the car at shift end
 
 ## QA Test Cases
 

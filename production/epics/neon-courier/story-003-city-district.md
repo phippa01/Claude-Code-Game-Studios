@@ -1,13 +1,13 @@
 # Story 003: One city district with roads, alleys, ramps and an elevated road
 
 > **Epic**: Neon Courier
-> **Status**: Ready
+> **Status**: In Progress
 > **Layer**: Feature
 > **Type**: Visual/Feel
 > **Estimate**: L
 > **Build step**: core
 > **Manifest Version**: N/A (minimal — no control manifest)
-> **Last Updated**: [set by /dev-story when implementation begins]
+> **Last Updated**: 2026-12-10
 
 ## Context
 
@@ -57,11 +57,9 @@
 
 ## Files
 
-- `Assets/Scenes/District01.unity`
-- `Assets/Prefabs/City/` (road, alley, ramp, elevated-road and building blocks)
-- `Assets/Scripts/City/DropOffPoint.cs`
-
----
+- `Assets/Editor/NeonCityBuilder.cs` — one-click builder (menu Neon Courier > Build Neon City (Full Game)) — lays out the whole district: towers, alleys, plazas, jump humps, elevated expressway, garage, boundary walls, skyline
+- `Assets/Scripts/FX/Hologram.cs` — scrolling/flickering billboards and spinning plaza statues
+- Generated (by the builder, not hand-written): `Assets/Generated/NeonCity/`, `Assets/Scenes/NeonCity.unity`
 
 ## QA Test Cases
 

@@ -22,6 +22,9 @@ public class CarController : MonoBehaviour
     /// <summary>True while the boost input is held.</summary>
     public bool BoostHeld;
 
+    /// <summary>When true (shift over), all input is ignored and the car brakes to a stop.</summary>
+    public bool Locked;
+
     /// <summary>Horizontal speed in metres per second.</summary>
     public float SpeedMetersPerSecond
     {
@@ -84,6 +87,13 @@ public class CarController : MonoBehaviour
     {
         CarTuning t = Tuning;
         float dt = Time.fixedDeltaTime;
+        if (Locked)
+        {
+            Steer = 0f;
+            Throttle = 0f;
+            DriftHeld = false;
+            BoostHeld = false;
+        }
         Vector3 velocity = _rb.linearVelocity;
         Vector3 flat = new Vector3(velocity.x, 0f, velocity.z);
         float speed = flat.magnitude;
@@ -213,6 +223,10 @@ public class CarController : MonoBehaviour
         {
             a = -Mathf.Min(t.OverspeedDeceleration, (forwardSpeed - forwardTop) / dt);
         }
+        if (Locked && forwardSpeed != 0f)
+        {
+            a = -Mathf.Sign(forwardSpeed) * Mathf.Min(t.BrakingDeceleration, Mathf.Abs(forwardSpeed) / dt);
+        }
         return a;
     }
 
@@ -238,12 +252,5 @@ public class CarController : MonoBehaviour
                 _touchingWall = true;
             }
         }
-    }
-
-    // Temporary debug readout. Story 006 replaces this with the real HUD.
-    private void OnGUI()
-    {
-        GUI.Label(new Rect(10f, 10f, 400f, 24f),
-            $"Speed {SpeedMetersPerSecond:0.0} m/s ({SpeedMetersPerSecond * 3.6f:0} km/h)   Boost {BoostFraction * 100f:0}%   Drift {_isDrifting}");
     }
 }

@@ -1,13 +1,13 @@
 # Story 004: City traffic and near-miss boost
 
 > **Epic**: Neon Courier
-> **Status**: Ready
+> **Status**: In Progress
 > **Layer**: Feature
 > **Type**: Integration
 > **Estimate**: M
 > **Build step**: core
 > **Manifest Version**: N/A (minimal — no control manifest)
-> **Last Updated**: [set by /dev-story when implementation begins]
+> **Last Updated**: 2026-12-10
 
 ## Context
 
@@ -56,13 +56,11 @@
 
 ## Files
 
-- `Assets/Scripts/Traffic/TrafficCar.cs`
-- `Assets/Scripts/Traffic/TrafficSpawner.cs`
-- `Assets/Scripts/Traffic/NearMissDetector.cs`
-- `Assets/Scripts/Traffic/TrafficTuning.cs` (ScriptableObject)
-- `Assets/Data/TrafficTuning.asset`
-
----
+- `Assets/Editor/NeonCityBuilder.cs` — one-click builder (menu Neon Courier > Build Neon City (Full Game)) — creates the traffic car templates
+- `Assets/Scripts/Traffic/TrafficSystem.cs` — spawns, routes and despawns traffic on the road grid
+- `Assets/Scripts/Traffic/TrafficCar.cs` — lane driving, junction turns, avoidance
+- `Assets/Scripts/Traffic/NearMissDetector.cs` — near-miss boost reward
+- `Assets/Scripts/Game/CrashDetector.cs` — traffic hit penalty and speed loss
 
 ## QA Test Cases
 

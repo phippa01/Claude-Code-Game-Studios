@@ -1,13 +1,13 @@
 # Story 005: Neon night look
 
 > **Epic**: Neon Courier
-> **Status**: Ready
+> **Status**: In Progress
 > **Layer**: Presentation
 > **Type**: Visual/Feel
 > **Estimate**: M
 > **Build step**: core
 > **Manifest Version**: N/A (minimal — no control manifest)
-> **Last Updated**: [set by /dev-story when implementation begins]
+> **Last Updated**: 2026-12-10
 
 ## Context
 
@@ -58,13 +58,13 @@
 
 ## Files
 
-- `Assets/Materials/WetRoad.mat`
-- `Assets/Materials/Neon/` (pink, cyan and amber emissive materials)
-- `Assets/Settings/NeonVolumeProfile.asset`
-- `Assets/Scripts/Car/LightTrail.cs`
-- `Assets/VFX/Rain.prefab`
-
----
+- `Assets/Editor/NeonCityBuilder.cs` — one-click builder (menu Neon Courier > Build Neon City (Full Game)) — materials, procedural textures, fog, post-processing profile, baked reflection probes, car lights
+- `Assets/Scripts/FX/CarVisuals.cs` — body lean, wheels, light trails, underglow, brake lights
+- `Assets/Scripts/FX/CameraFX.cs` — crash shake, boost warp
+- `Assets/Scripts/FX/RainFX.cs` — rain
+- `Assets/Scripts/FX/Hologram.cs` — holographic billboards
+- `Assets/Scripts/FX/GameAudio.cs` — synthesized engine, rain and boost sound
+- `Assets/Scripts/FX/SfxPlayer.cs` — synthesized event sounds
 
 ## QA Test Cases
 
