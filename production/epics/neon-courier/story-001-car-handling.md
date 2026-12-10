@@ -1,13 +1,13 @@
 # Story 001: Arcade car handling with drift and boost
 
 > **Epic**: Neon Courier
-> **Status**: Ready
+> **Status**: In Progress
 > **Layer**: Core
 > **Type**: Visual/Feel
 > **Estimate**: L
 > **Build step**: core
 > **Manifest Version**: N/A (minimal — no control manifest)
-> **Last Updated**: [set by /dev-story when implementation begins]
+> **Last Updated**: 2026-12-10
 
 ## Context
 
