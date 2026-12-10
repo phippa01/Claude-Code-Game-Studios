@@ -19,6 +19,7 @@ public static class NeonCityBuilder
     private const string ScenePath = "Assets/Scenes/NeonCity.unity";
     private const string CarTuningPath = "Assets/Data/CarTuning.asset";
     private const string GameTuningPath = "Assets/Data/GameTuning.asset";
+    private const string PlayerCarModelPath = "Assets/Models/PlayerCar.fbx"; // made by tools/blender/make_player_car.py
     private const int Seed = 20261210;
 
     // City grid: (N + 1) road lines each way, S metres apart. Must match the TrafficSystem values set below.
@@ -60,7 +61,7 @@ public static class NeonCityBuilder
 
     private static Material _facade, _roof, _asphalt, _deck, _pavement, _plaza, _lineWhite, _lineEdge, _concrete, _glass;
     private static Material _neonPink, _neonCyan, _neonPurple, _neonWhite, _neonAmber, _beamAmber, _beamCore, _tailRed, _tailRedStatic;
-    private static Material _carBody, _rubber, _trail, _rain;
+    private static Material _carBody, _carTrim, _rim, _rubber, _trail, _rain;
     private static Material[] _neonSet;
     private static Material[] _trafficBodies;
     private static readonly List<Material> _signMats = new List<Material>();
@@ -1017,6 +1018,131 @@ public static class NeonCityBuilder
 
         Transform body = new GameObject("Body").transform;
         body.SetParent(root.transform, false);
+
+        Transform[] front, rear;
+        Renderer tailRenderer;
+        int tailMaterialIndex;
+        float wheelRadius;
+        bool modelCar = TryBuildModelCar(body, out front, out rear, out tailRenderer, out tailMaterialIndex, out wheelRadius);
+        if (modelCar)
+        {
+            // The modelled car has a taller cabin: same collider bottom, higher top.
+            collider.size = new Vector3(1.95f, 1.05f, 4.3f);
+            collider.center = new Vector3(0f, 0.125f, 0f);
+        }
+        else
+        {
+            BuildBoxCar(body, out front, out rear, out tailRenderer);
+            tailMaterialIndex = -1;
+            wheelRadius = 0.36f;
+        }
+
+        Light underglow = AddLight(body, "Underglow", UnityEngine.LightType.Point, new Vector3(0f, -0.35f, 0f), Vector3.zero, CyanColor, 3f, 7f);
+        float beamY = modelCar ? 0.15f : 0f;
+        AddLight(body, "Headlight Beam", UnityEngine.LightType.Spot, new Vector3(-0.55f, beamY, 2.2f), new Vector3(8f, 0f, 0f), new Color(0.85f, 0.9f, 1f), 6f, 45f).spotAngle = 55f;
+        AddLight(body, "Headlight Beam", UnityEngine.LightType.Spot, new Vector3(0.55f, beamY, 2.2f), new Vector3(8f, 0f, 0f), new Color(0.85f, 0.9f, 1f), 6f, 45f).spotAngle = 55f;
+
+        TrailRenderer left = MakeTrail(root.transform, new Vector3(-0.78f, -0.08f, -2.2f), PinkColor, CyanColor);
+        TrailRenderer right = MakeTrail(root.transform, new Vector3(0.78f, -0.08f, -2.2f), CyanColor, PinkColor);
+
+        visuals = root.AddComponent<CarVisuals>();
+        visuals.Body = body;
+        visuals.FrontWheels = front;
+        visuals.RearWheels = rear;
+        visuals.Trails = new[] { left, right };
+        visuals.Underglow = underglow;
+        visuals.TailLights = tailRenderer;
+        visuals.TailLightMaterialIndex = tailMaterialIndex;
+        visuals.WheelRadius = wheelRadius;
+        return controller;
+    }
+
+    /// <summary>
+    /// Places the Blender-made car (Assets/Models/PlayerCar.fbx) under the body, swaps its imported materials for the
+    /// game's URP materials by name, and wraps each wheel in a pivot that CarVisuals spins and steers.
+    /// Returns false (and builds nothing) when the model file is missing.
+    /// </summary>
+    private static bool TryBuildModelCar(Transform body, out Transform[] front, out Transform[] rear, out Renderer tailRenderer, out int tailMaterialIndex, out float wheelRadius)
+    {
+        front = new Transform[2];
+        rear = new Transform[2];
+        tailRenderer = null;
+        tailMaterialIndex = -1;
+        wheelRadius = 0.37f;
+        GameObject model = AssetDatabase.LoadAssetAtPath<GameObject>(PlayerCarModelPath);
+        if (model == null)
+        {
+            Debug.LogWarning("Neon Courier: " + PlayerCarModelPath + " not found, using the box car. Run tools/blender/make_player_car.py to make it.");
+            return false;
+        }
+
+        // A plain copy, not a prefab instance, so the wheels can be re-parented under pivots.
+        GameObject instance = Object.Instantiate(model, body, false);
+        instance.name = "Car Model";
+        instance.transform.localPosition = new Vector3(0f, -0.4f, 0f); // model origin is the ground; car root sits 0.4 m up
+
+        foreach (Renderer renderer in instance.GetComponentsInChildren<Renderer>())
+        {
+            Material[] materials = renderer.sharedMaterials;
+            for (int i = 0; i < materials.Length; i++)
+            {
+                string name = materials[i] != null ? materials[i].name : "";
+                Material replacement = ModelMaterial(name);
+                if (replacement != null) materials[i] = replacement;
+                if (name.Contains("TailLight"))
+                {
+                    tailRenderer = renderer;
+                    tailMaterialIndex = i;
+                }
+            }
+            renderer.sharedMaterials = materials;
+        }
+
+        string[] names = { "Wheel_FL", "Wheel_FR", "Wheel_RL", "Wheel_RR" };
+        for (int i = 0; i < names.Length; i++)
+        {
+            Transform wheel = FindDeep(instance.transform, names[i]);
+            if (wheel == null)
+            {
+                Debug.LogError("Neon Courier: " + names[i] + " missing from " + PlayerCarModelPath + "; wheels will not turn.");
+                continue;
+            }
+            Transform pivot = new GameObject(names[i] + " Pivot").transform;
+            pivot.SetParent(body, false);
+            pivot.position = wheel.position;
+            wheel.SetParent(pivot, true);
+            if (i < 2) front[i] = pivot;
+            else rear[i - 2] = pivot;
+        }
+        return true;
+    }
+
+    private static Material ModelMaterial(string importedName)
+    {
+        if (importedName.Contains("CarPaint")) return _carBody;
+        if (importedName.Contains("CarGlass")) return _glass;
+        if (importedName.Contains("CarTrim")) return _carTrim;
+        if (importedName.Contains("NeonCyan")) return _neonCyan;
+        if (importedName.Contains("NeonPink")) return _neonPink;
+        if (importedName.Contains("Headlight")) return _neonWhite;
+        if (importedName.Contains("TailLight")) return _tailRed;
+        if (importedName.Contains("Rubber")) return _rubber;
+        if (importedName.Contains("Rim")) return _rim;
+        return null;
+    }
+
+    private static Transform FindDeep(Transform parent, string name)
+    {
+        foreach (Transform child in parent.GetComponentsInChildren<Transform>(true))
+        {
+            if (child.name == name) return child;
+        }
+        return null;
+    }
+
+    /// <summary>The original box-built car, used when the Blender model is missing.</summary>
+    private static void BuildBoxCar(Transform body, out Transform[] front, out Transform[] rear, out Renderer tailRenderer)
+    {
         Part(PrimitiveType.Cube, "Chassis", body, new Vector3(0f, -0.12f, 0f), Vector3.zero, new Vector3(2f, 0.42f, 4.3f), _carBody);
         Part(PrimitiveType.Cube, "Hood", body, new Vector3(0f, 0.12f, 1.35f), new Vector3(8f, 0f, 0f), new Vector3(1.9f, 0.2f, 1.4f), _carBody);
         Part(PrimitiveType.Cube, "Cabin", body, new Vector3(0f, 0.3f, -0.35f), Vector3.zero, new Vector3(1.6f, 0.44f, 1.9f), _glass);
@@ -1033,8 +1159,8 @@ public static class NeonCityBuilder
         GameObject tail = Part(PrimitiveType.Cube, "Tail Lights", body, new Vector3(0f, 0.05f, -2.16f), Vector3.zero, new Vector3(1.8f, 0.08f, 0.05f), _tailRed);
         Part(PrimitiveType.Cube, "Underglow Strip", body, new Vector3(0f, -0.32f, 0f), Vector3.zero, new Vector3(1.5f, 0.02f, 3.5f), _neonCyan);
 
-        Transform[] front = new Transform[2];
-        Transform[] rear = new Transform[2];
+        front = new Transform[2];
+        rear = new Transform[2];
         int f = 0, r = 0;
         foreach (Vector3 position in new[] { new Vector3(-1f, -0.04f, 1.4f), new Vector3(1f, -0.04f, 1.4f), new Vector3(-1f, -0.04f, -1.4f), new Vector3(1f, -0.04f, -1.4f) })
         {
@@ -1047,21 +1173,7 @@ public static class NeonCityBuilder
             else rear[r++] = pivot;
         }
 
-        Light underglow = AddLight(body, "Underglow", UnityEngine.LightType.Point, new Vector3(0f, -0.35f, 0f), Vector3.zero, CyanColor, 3f, 7f);
-        AddLight(body, "Headlight Beam", UnityEngine.LightType.Spot, new Vector3(-0.6f, 0f, 2.2f), new Vector3(8f, 0f, 0f), new Color(0.85f, 0.9f, 1f), 6f, 45f).spotAngle = 55f;
-        AddLight(body, "Headlight Beam", UnityEngine.LightType.Spot, new Vector3(0.6f, 0f, 2.2f), new Vector3(8f, 0f, 0f), new Color(0.85f, 0.9f, 1f), 6f, 45f).spotAngle = 55f;
-
-        TrailRenderer left = MakeTrail(root.transform, new Vector3(-0.78f, -0.08f, -2.2f), PinkColor, CyanColor);
-        TrailRenderer right = MakeTrail(root.transform, new Vector3(0.78f, -0.08f, -2.2f), CyanColor, PinkColor);
-
-        visuals = root.AddComponent<CarVisuals>();
-        visuals.Body = body;
-        visuals.FrontWheels = front;
-        visuals.RearWheels = rear;
-        visuals.Trails = new[] { left, right };
-        visuals.Underglow = underglow;
-        visuals.TailLights = tail.GetComponent<Renderer>();
-        return controller;
+        tailRenderer = tail.GetComponent<Renderer>();
     }
 
     private static TrailRenderer MakeTrail(Transform parent, Vector3 localPosition, Color head, Color tail)
@@ -1313,6 +1425,8 @@ public static class NeonCityBuilder
 
         _carBody = Lit("Car Paint", new Color(0.16f, 0.05f, 0.32f), 0.88f, 0.7f);
         _rubber = Lit("Rubber", new Color(0.02f, 0.02f, 0.025f), 0.3f, 0f);
+        _carTrim = Lit("Car Trim", new Color(0.015f, 0.015f, 0.02f), 0.45f, 0f);
+        _rim = Lit("Wheel Rim", new Color(0.35f, 0.36f, 0.4f), 0.8f, 1f);
         _trafficBodies = new[]
         {
             Lit("Traffic Gunmetal", new Color(0.1f, 0.1f, 0.12f), 0.8f, 0.6f),

@@ -26,6 +26,9 @@ public class CarVisuals : MonoBehaviour
     /// <summary>Tail light renderer whose emission brightens when braking.</summary>
     public Renderer TailLights;
 
+    /// <summary>Which of the TailLights renderer's materials is the tail light (-1 = its first/only material).</summary>
+    public int TailLightMaterialIndex = -1;
+
     /// <summary>Wheel radius (m), for spin speed.</summary>
     public float WheelRadius = 0.36f;
 
@@ -58,7 +61,15 @@ public class CarVisuals : MonoBehaviour
         if (Underglow != null) _baseUnderglow = Underglow.intensity;
         if (TailLights != null)
         {
-            _tailMaterial = TailLights.material;
+            if (TailLightMaterialIndex >= 0)
+            {
+                Material[] materials = TailLights.materials; // per-object copies, so only this car's light changes
+                if (TailLightMaterialIndex < materials.Length) _tailMaterial = materials[TailLightMaterialIndex];
+            }
+            else
+            {
+                _tailMaterial = TailLights.material;
+            }
             _tailBaseColor = new Color(1f, 0.05f, 0.08f);
         }
     }
