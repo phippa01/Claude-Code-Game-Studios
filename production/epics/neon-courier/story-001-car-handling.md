@@ -59,13 +59,11 @@
 
 ## Files
 
-- `Assets/Scripts/Car/CarController.cs`
-- `Assets/Scripts/Car/CarTuning.cs` (ScriptableObject)
-- `Assets/Scripts/Car/ChaseCamera.cs`
-- `Assets/Data/CarTuning.asset`
-- `Assets/Scenes/TestStreet.unity`
-
----
+- `Assets/Scripts/Car/CarTuning.cs` — created (all handling and camera numbers, ScriptableObject)
+- `Assets/Scripts/Car/CarController.cs` — created (Rigidbody arcade handling: drive, brake/reverse, steer, drift, boost, wall scrape, debug label)
+- `Assets/Scripts/Car/KeyboardCarInput.cs` — created (Input System keyboard → controller inputs)
+- `Assets/Scripts/Car/ChaseCamera.cs` — created (low chase camera, boost FOV kick)
+- `Assets/Editor/NeonCourierSetupMenu.cs` — created (menu: Neon Courier > Build Story 001 Test Street; builds tuning asset, materials, TestStreet scene)
 
 ## QA Test Cases
 
