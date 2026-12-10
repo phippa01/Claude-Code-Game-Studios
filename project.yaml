@@ -32,10 +32,10 @@ engine:
   language: "C#"
   rendering: "URP"
   physics: "PhysX"
-  # UNVERIFIED — Unity's default Mac Hub location for the newest 6.3 editor listed in
-  # docs/engine-reference/unity/VERSION.md. Unity was not probed on the user's machine.
-  # Correct this to the editor you actually install (via /project-settings).
-  path: "/Applications/Unity/Hub/Editor/6000.3.26f1/Unity.app/Contents/MacOS/Unity"
+  # Editor version 6000.3.30f1 is from ProjectSettings/ProjectVersion.txt (2026-12-10).
+  # The folder is Unity Hub's default Mac install location, not probed on the machine:
+  # if Hub installs elsewhere, correct it via /project-settings.
+  path: "/Applications/Unity/Hub/Editor/6000.3.30f1/Unity.app/Contents/MacOS/Unity"
 
 specialists:
   code: "unity-specialist"
@@ -56,7 +56,7 @@ commands:
   # TODO: build and run are NOT SET. The Unity player-build flag for macOS is not
   # confirmed by docs/engine-reference/unity/, and a wrong flag builds the wrong
   # artifact without failing. Confirm against Unity's command-line documentation,
-  # then set both via /project-settings. test and smoke below use the UNVERIFIED
-  # editor path from engine.path and will not run until it is corrected.
-  test: '"/Applications/Unity/Hub/Editor/6000.3.26f1/Unity.app/Contents/MacOS/Unity" -batchmode -runTests -projectPath . -testPlatform EditMode -testResults test-results/editmode.xml'
-  smoke: '"/Applications/Unity/Hub/Editor/6000.3.26f1/Unity.app/Contents/MacOS/Unity" -batchmode -quit -projectPath . -logFile -'
+  # then set both via /project-settings. test and smoke below use the editor path
+  # from engine.path (Hub's default location; see the note there).
+  test: '"/Applications/Unity/Hub/Editor/6000.3.30f1/Unity.app/Contents/MacOS/Unity" -batchmode -runTests -projectPath . -testPlatform EditMode -testResults test-results/editmode.xml'
+  smoke: '"/Applications/Unity/Hub/Editor/6000.3.30f1/Unity.app/Contents/MacOS/Unity" -batchmode -quit -projectPath . -logFile -'

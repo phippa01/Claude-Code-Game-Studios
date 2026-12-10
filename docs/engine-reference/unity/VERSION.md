@@ -3,7 +3,7 @@
 | Field | Value |
 |-------|-------|
 | **Engine Version** | Unity 6.3 LTS |
-| **Installed at pin time** | NOT DETERMINED (2026-12-09) — `/setup-engine` ran on a cloud machine with no Unity editor, and the user's own computer was not probed. Not the same as "not installed". |
+| **Installed at pin time** | 6000.3.30f1 — from the project's `ProjectSettings/ProjectVersion.txt` (2026-12-10). On the pinned 6.3 LTS line: a newer patch than the 6000.3.26f1 listed below, not a different version. (`/setup-engine` itself ran on a cloud machine with no editor, 2026-12-09.) |
 | **Release Date** | December 2025 |
 | **Latest editor on the pinned line** | 6000.3.26f1 (Oct 8, 2026) |
 | **Project Pinned** | 2026-02-13 |
