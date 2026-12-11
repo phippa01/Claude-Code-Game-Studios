@@ -45,7 +45,6 @@ Around minute 5 the price crashes and an early well starts declining, squeezing 
 - [ ] Weekly moving gas price with a simple chart
 - [ ] Negotiated long-term contracts with buyers (price, volume, length)
 - [ ] Cash, loan and simple company accounts
-- [ ] One rival producer competing for contracts
 
 ## Your systems
 - drilling / gas wells · in the slice
@@ -62,6 +61,7 @@ Around minute 5 the price crashes and an early well starts declining, squeezing 
 - Flat 2D look ("not overly 2D")
 
 ## Out of scope
+- One rival producer competing for contracts (later: comes after the first playable, decision 0003)
 - Multiplayer *(guessed)*
 - Multiple regions or basins *(guessed)*
 - Staff, unions and environmental regulation *(guessed)*

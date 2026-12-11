@@ -1,0 +1,127 @@
+# The one-shot's small check (check-run/1).
+# Written by one-shot-check.sh --record: the results are /prototype's reading of
+# evidence/self-check.tsv; never edited by hand.
+kind: check-run/1
+engine: web
+browser: "HeadlessChrome/158.0.0.0"
+time: "2026-12-11 10:58:43"
+checks:
+  - id: boots
+    result: pass
+    evidence:
+      - "evidence/self-check.tsv"
+  - id: shot
+    result: pass
+    evidence:
+      - "evidence/play.png"
+  - id: outlines
+    result: pass
+    evidence:
+      - "evidence/figures.png"
+  - id: brief-words
+    result: pass
+    why: "missed; that: a filler word from the transcript, not a look word"
+    evidence:
+      - "evidence/brief-words.tsv"
+  - id: emoji
+    result: pass
+    evidence:
+      - "evidence/self-check.tsv"
+  - id: nearest-game
+    result: pass
+    evidence:
+      - "evidence/nearest-game.txt"
+brief_checklist:
+  - id: L1
+    result: pass
+    evidence: "evidence/figures.png"
+    item: "Look: clean, realistic-leaning 3D of a dry outback basin; ochre earth, steel-grey rigs, bright yellow pipes, gas flares glowing at night as the signature detail; every figure modelled, never emoji or plain shapes. *(guessed)*"
+  - id: L2
+    result: pass
+    evidence: "sim.js:339"
+    item: "References: factory/optimisation games (layout puzzles), the Copper Baron game (negotiating with counterparties)."
+  - id: L3
+    result: pass
+    evidence: "evidence/play.png"
+    item: "View: 3D · Camera: angled top-down, about 50 degrees, with pan, zoom and rotate, like a model railway. *(guessed)*"
+  - id: F1
+    result: pass
+    evidence: "world.js:265"
+    item: "3D basin map with hidden gas pockets, revealed by surveying"
+  - id: F2
+    result: pass
+    evidence: "sim.js:227"
+    item: "Drilling wells: cost, chance of a dud, output that declines over time"
+  - id: F3
+    result: pass
+    evidence: "sim.js:285"
+    item: "Building pipelines and compressors (longer distance costs more)"
+  - id: F4
+    result: pass
+    evidence: "ui.js:297"
+    item: "Weekly moving gas price with a simple chart"
+  - id: F5
+    result: pass
+    evidence: "sim.js:465"
+    item: "Negotiated long-term contracts with buyers (price, volume, length)"
+  - id: F6
+    result: pass
+    evidence: "sim.js:513"
+    item: "Cash, loan and simple company accounts"
+  - id: S1
+    result: pass
+    evidence: "sim.js:227"
+    item: "drilling / gas wells · in the slice"
+  - id: S2
+    result: pass
+    evidence: "sim.js:285"
+    item: "pipelines and compressors · in the slice"
+  - id: S3
+    result: pass
+    evidence: "sim.js:165"
+    item: "gas market price · in the slice"
+  - id: S4
+    result: pass
+    evidence: "sim.js:465"
+    item: "negotiation with counterparties · thin stand-in"
+  - id: S5
+    result: pass
+    evidence: "sim.js:513"
+    item: "business finances (loan, cash) · thin stand-in"
+  - id: M1
+    result: pass
+    evidence: "evidence/play.png"
+    item: "You start with a bank loan and one survey report showing likely gas."
+  - id: M2
+    result: pass
+    evidence: "sim.js:227"
+    item: "You drill your first well, lay a pipe to the sales point, and watch your first gas sale land as cash at the weekly price tick."
+  - id: M3
+    result: not_run
+    mark: not assessed
+    why: "A guessed marker in the brief, not an item"
+    item: "*(guessed)*"
+  - id: C1
+    result: pass
+    evidence: "sim.js:105"
+    item: "Around minute 5 the price crashes and an early well starts declining, squeezing a company that is over-borrowed and fully exposed to the daily price."
+  - id: C2
+    result: not_run
+    mark: not assessed
+    why: "The rival is later by decision 0003"
+    item: "A rival producer then starts bidding for the same buyers."
+  - id: C3
+    result: pass
+    evidence: "sim.js:339"
+    item: "Later years bring bigger fields that need compressors and longer pipes."
+  - id: C4
+    result: not_run
+    mark: not assessed
+    why: "A guessed marker in the brief, not an item"
+    item: "*(guessed)*"
+measures:
+  - id: step-time
+    value: 1.200
+    unit: ms
+    by: browser
+    detail: "mean 0.019 ms, slowest 1.200 ms, 162 steps"

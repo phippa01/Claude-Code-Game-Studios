@@ -1,0 +1,21 @@
+L1	pass	evidence/figures.png	Ochre outback terrain, steel-grey derrick, yellow pipes, flare stacks that glow and bloom at night (world.js:323, night shot in evidence/)
+L2	pass	sim.js:339	Factory-style layout puzzle (pipe capacity, pressure loss, compressors) and haggled contracts (sim.js:465)
+L3	pass	evidence/play.png	Angled top-down camera about 50 degrees with pan, zoom and rotate (MapControls, world.js init)
+F1	pass	world.js:265	Hidden gas pockets; survey reveals a noisy heat map per lease block (sim.js:63)
+F2	pass	sim.js:227	Drill cost, dud roll from true gas chance, output declines with gas produced
+F3	pass	sim.js:285	Pipes cost per km by size; compressors restore pressure on long runs
+F4	pass	ui.js:297	Market price moves weekly (sim.js:165), sparkline in top bar and cash/price chart in Accounts (ui.js:352)
+F5	pass	sim.js:465	Haggle price, weekly volume and length with each buyer; hidden walk-away price and patience
+F6	pass	sim.js:513	Cash, bank loan with interest, second loan, repay, accounts and company value
+S1	pass	sim.js:227	Drilling and wells built for real
+S2	pass	sim.js:285	Pipes, capacity, pressure and compressors built for real
+S3	pass	sim.js:165	Market price with headlines one or two weeks ahead
+S4	pass	sim.js:465	Negotiation built beyond a stand-in (haggling, trust, need, shortfall)
+S5	pass	sim.js:513	Loan, interest, call-in after 4 weeks below zero
+M1	pass	evidence/play.png	Start with the bank loan and one owned, surveyed lease block (heat map shows on the Drill tool)
+M2	pass	sim.js:227	Drill, pipe to the town gate, weekly cash tick shows the first sale
+M3	not_assessed	-	A guessed marker in the brief, not an item
+C1	pass	sim.js:105	A scripted price crash around week 42 (about minute 4) with a warning headline, plus well decline
+C2	not_assessed	-	The rival is later by decision 0003
+C3	pass	sim.js:339	Richer fields sit further from the buyers; the power station is about 80 km away and needs a compressor
+C4	not_assessed	-	A guessed marker in the brief, not an item

@@ -1,0 +1,187 @@
+<!doctype html>
+<!-- PROTOTYPE - NOT FOR PRODUCTION -->
+<!-- Question: Is choosing between a safe contract and a risky market price, while stretching your pipeline network, tense and fun for 30 minutes? -->
+<!-- Date: 2026-12-11 -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wellhead</title>
+<meta name="claude:search" content="Wellhead is a 3D gas drilling and pipeline tycoon game set in a dry outback basin. You survey lease blocks, drill wells, lay yellow pipelines with compressors to three buyers, and haggle contracts or sell at a weekly-moving market price. Realistic-leaning 3D with day and night and glowing gas flares; a business sim like a model railway.">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="game"></canvas>
+
+<!-- Title -->
+<section id="title" class="overlay">
+  <div class="title-card">
+    <div class="eyebrow">Outback gas basin · Five years</div>
+    <h1>WELLHEAD</h1>
+    <p class="tagline">Drill for gas, lay the pipelines, and haggle with the buyers. Lock in a contract, or ride a market that swings every week.</p>
+    <button id="startBtn" class="btn primary big">Start a run</button> <span class="muted" style="margin-left:10px">or press Enter</span>
+    <ul class="controls">
+      <li><b>Left-drag</b> pan the map · <b>Right-drag</b> rotate · <b>Wheel</b> zoom</li>
+      <li><b>Click</b> to use the tool picked on the left (keys 1 to 8)</li>
+      <li><b>Space</b> pause · <b>F</b> speed · <b>H</b> heat maps · <b>Esc</b> cancel · <b>M</b> mute</li>
+      <li><b>WASD</b> or <b>arrow keys</b> also pan</li>
+    </ul>
+    <div id="bestScore" class="best"></div>
+  </div>
+</section>
+
+<!-- In-game HUD -->
+<div id="hud" class="hidden">
+  <header id="topbar">
+    <div class="brand">WELLHEAD</div>
+    <div class="stat date"><span class="k">Date</span><span id="dateTxt" class="v">Year 1 · Week 1</span><div class="weekbar"><i id="weekFill"></i></div></div>
+    <div class="stat"><span class="k">Cash</span><span id="cashTxt" class="v">$0</span><span id="cashDelta" class="delta"></span></div>
+    <div class="stat"><span class="k">Bank loan</span><span id="debtTxt" class="v">$0</span></div>
+    <div class="stat price"><span class="k">Market price</span><div class="pricerow"><span class="v"><span id="priceTxt">$0</span> <span id="priceArrow" class="arrow"></span></span><canvas id="spark" width="110" height="26"></canvas></div></div>
+    <div class="stat"><span class="k">Gas sold / week</span><span id="gasTxt" class="v">0 TJ</span></div>
+    <div class="speed">
+      <button data-speed="0" title="Pause (Space)"><svg viewBox="0 0 20 20"><rect x="5" y="4" width="3.5" height="12"/><rect x="11.5" y="4" width="3.5" height="12"/></svg></button>
+      <button data-speed="1" title="Normal speed"><svg viewBox="0 0 20 20"><path d="M6 4l9 6-9 6z"/></svg></button>
+      <button data-speed="2" title="Fast"><svg viewBox="0 0 20 20"><path d="M3 4l7 6-7 6zM10 4l7 6-7 6z"/></svg></button>
+      <button data-speed="4" title="Fastest"><svg viewBox="0 0 20 20"><path d="M1 5l5 5-5 5zM7 5l5 5-5 5zM13 5l5 5-5 5z"/></svg></button>
+      <button id="muteBtn" title="Mute (M)"><svg viewBox="0 0 20 20"><path d="M3 8h3l4-4v12l-4-4H3z"/><path class="waves" d="M13 7c1.5 1.5 1.5 4.5 0 6M15.5 5c3 3 3 7 0 10" fill="none" stroke-width="1.6"/></svg></button>
+    </div>
+  </header>
+
+  <nav id="tools"></nav>
+
+  <aside id="side">
+    <div id="selected" class="card hidden"></div>
+    <div class="tabs"><button data-tab="buyers" class="on">Buyers</button><button data-tab="accounts">Accounts</button><button data-tab="wells">Wells</button></div>
+    <div id="tab-buyers" class="tab"></div>
+    <div id="tab-accounts" class="tab hidden"></div>
+    <div id="tab-wells" class="tab hidden"></div>
+  </aside>
+
+  <section id="goals" class="card"></section>
+  <section id="feed"><div id="headline"></div><ul id="log"></ul></section>
+  <div id="tip" class="hidden"></div>
+  <div id="labels"></div>
+  <div id="pausedBadge" class="hidden">PAUSED · Space to resume</div>
+  <div id="toast"></div>
+</div>
+
+<!-- Haggle -->
+<section id="haggle" class="overlay hidden"><div class="dialog" id="haggleBox"></div></section>
+
+<!-- Results -->
+<section id="results" class="overlay hidden"><div class="dialog results" id="resultsBox"></div></section>
+
+<script src="vendor/three.js"></script>
+<script src="config.js"></script>
+<script src="sim.js"></script>
+<script src="world.js"></script>
+<script src="audio.js"></script>
+<script src="ui.js"></script>
+<script>
+'use strict';
+// ---- Built to be checked (the one-shot starter's hooks, kept) -------------------------------
+const params = new URLSearchParams(location.search);
+const tune = new Proxy({}, { get: (_, k) => CONFIG[k].value }); // live: tune.week_seconds is CONFIG.week_seconds.value
+const STEP = 1 / 60;            // simulation step in seconds
+const TITLE = 'Wellhead';
+const clock = window.GAME_CLOCK || { now: () => performance.now() / 1000 }; // a check may inject one
+const CHEAP = params.get('render') === 'cheap'; // a headless shot or check: 3D draws cheap; players never see it
+const events = []; // window.game.events
+// Gameplay randomness lives in the sim's own seeded rng (sim.js), stored in the state, so a run replays exactly.
+
+// ---- Input: keys by position (event.code), OS key repeat ignored ----
+const down = new Set(), hit = new Set();
+const pressed = code => hit.has(code);
+addEventListener('keydown', e => {
+  if (e.target && (e.target.tagName === 'INPUT')) return;
+  Audio2.start();
+  if (!e.repeat) { down.add(e.code); hit.add(e.code); }
+  if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault();
+});
+addEventListener('keyup', e => down.delete(e.code));
+addEventListener('pointerdown', () => Audio2.start());
+addEventListener('blur', () => down.clear());
+
+// ---- Scenes: title, play, pause (the sim stops; you can still build), results, over, figures ----
+let scene, state, speed = 1, dayPhase = 0.18;
+function reset() {
+  const seed = Number(params.get('seed')) || CONFIG.seed || 1;
+  state = Sim.createGame(seed);
+  speed = 1; dayPhase = 0.18;
+  UI.newRun(state);
+}
+function setScene(s) { scene = s; UI.showScene(s); }
+const scenes = {
+  title: { update(dt) { dayPhase = (dayPhase + dt / 40) % 1; if (pressed('Enter')) { reset(); setScene('play'); } } },
+  figures: { update() {} },
+  play: {
+    update(dt) {
+      if (pressed('Space') || pressed('KeyP')) { setSpeed(0); return; }
+      if (state.haggle) return; // time stops at the negotiating table
+      const weeks = Sim.advance(state, dt, speed);
+      if (weeks) { UI.onWeek(state, weeks); events.push({ type: 'week', week: state.week }); }
+      dayPhase = (dayPhase + dt * speed / (tune.day_night_weeks * tune.week_seconds)) % 1;
+      if (state.over) { setScene(state.result.why === 'bust' ? 'over' : 'results'); }
+    },
+  },
+  pause: { update() { if (pressed('Space') || pressed('KeyP')) setSpeed(UI.lastSpeed || 1); } },
+  over: { update() { if (pressed('KeyR') || pressed('Enter')) { reset(); setScene('play'); } } },
+  results: { update() { if (pressed('Enter')) { reset(); setScene('play'); } } },
+};
+function setSpeed(v) {
+  if (scene !== 'play' && scene !== 'pause') return;
+  if (v > 0) UI.lastSpeed = v;
+  speed = v; setScene(v === 0 ? 'pause' : 'play'); UI.speedChanged(v);
+}
+
+// ---- Loop: fixed step, frame time clamped ----
+function step() {
+  if (pressed('KeyM')) { Audio2.toggleMute(); UI.muteChanged(); hit.delete('KeyM'); }
+  if (scene === 'play' || scene === 'pause') UI.keys(pressed);
+  scenes[scene].update(STEP); hit.clear();
+}
+let last, acc = 0, lastDraw = 0;
+function tick() {
+  const now = clock.now();
+  acc += Math.min(now - last, 0.25); last = now;
+  while (acc >= STEP) { step(); acc -= STEP; }
+  drawFrame();
+}
+function drawFrame() {
+  const now = clock.now(), dt = Math.min(0.1, Math.max(0, now - (lastDraw || now))); lastDraw = now;
+  if (scene !== 'figures') World.sync(state);
+  World.frame(state, dt, scene === 'figures' ? 0.25 : dayPhase, scene === 'play' ? speed : 0);
+  World.render();
+  UI.frame(state, scene, speed, dt);
+}
+function frame() { tick(); requestAnimationFrame(frame); }
+function timer() { if (document.visibilityState === 'visible' && clock.now() - last > 0.1) tick(); }
+
+// ---- What a check can read and drive (?manual=1 stops the loop; players never see it) ----
+window.game = {
+  get scene() { return scene; },
+  get state() { return state; },
+  press(code) { hit.add(code); },
+  hold(code, on) { on ? down.add(code) : down.delete(code); },
+  get events() { return events; },
+  step(n = 1, draw = true) { for (let i = 0; i < n; i++) step(); if (draw) drawFrame(); },
+  start() { reset(); setScene('play'); },
+  setSpeed,
+  act(name, ...args) { const r = Sim[name](state, ...args); World.sync(state); UI.refresh(state); return r; },
+  weeks(n) { for (let i = 0; i < n && !state.over; i++) { Sim.weekly(state); UI.onWeek(state, 1); } if (state.over) setScene(state.result.why === 'bust' ? 'over' : 'results'); drawFrame(); },
+  ui: () => UI,
+};
+
+World.init(document.getElementById('game'), { cheap: CHEAP });
+reset();
+UI.init({ setSpeed, start: () => { reset(); setScene('play'); }, restart: () => { reset(); setScene('play'); } });
+const sceneParam = params.get('scene');
+if (sceneParam === 'figures') { UI.figures(World.figures()); setScene('figures'); }
+else setScene(sceneParam === 'play' ? 'play' : 'title');
+last = clock.now();
+if (params.get('manual') === '1') drawFrame();
+else { requestAnimationFrame(frame); setInterval(timer, 50); }
+</script>
+</body>
+</html>
