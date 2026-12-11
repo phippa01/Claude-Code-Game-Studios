@@ -1,0 +1,4 @@
+cutaway model building	The bank is an architect's model on a blueprint sheet on a desk: every wall is cut off at waist height so all rooms are open from above, seen from an angled dollhouse view that turns and zooms	evidence/play.png
+blender	Every figure and prop (crew, guards, doors, vault door, van, camera, furniture, lamp) is modelled by a Blender 5.3.1 script, tools/build_models.py, and loaded from models.js	evidence/figures.png
+clockwork with no	Once Play is pressed the heist runs by itself: the crew cannot be steered, a click on the model during a run only says "Hands off", and the bottom line reads "Hands off: the plan is running"	evidence/escape.png
+a film editor	A timeline with one track per crew member and a playhead: play, pause, speed, and drag the ruler to wind the run back and forth	evidence/play.png

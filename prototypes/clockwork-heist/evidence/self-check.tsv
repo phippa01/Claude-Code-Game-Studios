@@ -1,0 +1,76 @@
+time	2026-12-11 12:58:36
+keep	lines	0	pinned	0
+briefword	clockwork with no	shown	evidence/escape.png
+briefword	a film editor	shown	evidence/play.png
+checklist	L1	unlisted	-	Look: a hand-built architect's model of a small city bank at night, on a planner's desk under a lamp. Walls are cut away at waist height so every room is open from above. Crew and guards are painted wooden figurines, each with its own outline: a lean lockpick with a satchel, a technician with a headset and case, a broad carrier with a duffel, and capped guards holding torches. Palette: walnut and cream card for the building, brass for things you can use, crew in teal, mustard and coral, guards in navy, alarm red only when someone is spotted; shadows cool blue, lamp light warm. Signature: each guard's sight is a cone of torchlight sweeping the floor, and the timeline looks like a brass clock mechanism. Every figure modelled, never emoji or plain shapes. *(provisional)*	
+checklist	L2	unlisted	-	Models: made with Blender scripts if Blender installs on the build machine; built in code otherwise, and the handover says which.	
+checklist	L3	unlisted	-	References: none named; the planning-table scene of a heist film is the mood. *(guessed)*	
+checklist	L4	unlisted	-	View: 3D · Camera: angled dollhouse view, about 50 degrees, with rotate and zoom. *(provisional)*	
+checklist	F1	unlisted	-	The cutaway bank model: rooms, doors, vault and exit, with rotate and zoom	
+checklist	F2	unlisted	-	Planning: lay a route per crew member, add, edit and delete waits; the plan is kept between runs	
+checklist	F3	unlisted	-	Playback on a timeline: play, pause, speed and scrub; no control of the crew during the run	
+checklist	F4	unlisted	-	Three specialists: the lockpick opens locked doors and the vault (it takes seconds), the technician cuts the cameras for a limited time, the carrier alone can lift the loot and is slower carrying it	
+checklist	F5	unlisted	-	Guards on fixed routes with sight drawn as a torch cone, sweeping cameras, and a suspicion mark that fills and drains	
+checklist	F6	unlisted	-	Spotted freezes the run and shows who saw whom, where and when	
+checklist	F7	unlisted	-	Steal and escape: once the loot is lifted the music shifts and the exit is shown; a result card with tries and time	
+checklist	M1	unlisted	-	The bank model sits lit on the desk, guards already walking their loops.	
+checklist	M2	unlisted	-	A prompt points at the lockpick: click her, then the side door, the corridor and the vault door, and a dotted route appears.	
+checklist	M3	unlisted	-	Press Play.	
+checklist	M4	unlisted	-	She walks it, a guard's torch cone sweeps over her at the corner, and the run freezes with a red ring at 0:14.	
+checklist	M5	unlisted	-	Drag a 4-second wait in before the corner and press Play again: the cone passes and she slips by.	
+checklist	M6	unlisted	-	Then you add the technician to cut the camera and the carrier to lift the loot.	
+checklist	M7	unlisted	-	*(guessed)*	
+checklist	C1	unlisted	-	The first real snag comes in minutes 2 to 4: two guards' routes cross outside the vault, leaving a gap of a few seconds, while the vault takes time to pick and the camera has to be off.	
+checklist	C2	unlisted	-	Three crew timings must line up.	
+checklist	C3	unlisted	-	Being spotted freezes the run and costs only a rewind; your plan is kept.	
+checklist	C4	unlisted	-	The result card counts tries and heist time against a target to beat.	
+checklist	C5	unlisted	-	*(provisional)*	
+webgl	ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)
+browser	HeadlessChrome/158.0.0.0
+scene	play	0	title
+scene	play	1	play
+digits	log	15px Georgia	tabular	0
+digits	log	14px Georgia, "Times New Roman", serif	tabular	0
+digits	log	bold 30px Georgia, "Times New Roman", serif	tabular	0
+digits	log	bold 14px Georgia, "Times New Roman", serif	tabular	0
+digits	log	13px Georgia, "Times New Roman", serif	tabular	0
+digits	log	15px Georgia, "Times New Roman", serif	tabular	0
+digits	log	16px Georgia, "Times New Roman", serif	tabular	0
+digits	log	bold 26px Georgia, "Times New Roman", serif	tabular	0
+measure	step-time	play	0.014	5.600	1224
+lane	play	stop	20.4	2949
+console	play	0	[.WebGL-0x196c00351a00]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels
+console	play	0	[.WebGL-0x196c00351a00]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels (this message will no longer repeat)
+uncaught	play	0
+text	play	canvas	390,94,455,105	21.0	6.40	inside	SPOTTED
+text	play	canvas	16,521,481,536	21.0	15.17	inside	The run has stopped. Wind the tape back to see why, then go 
+text	play	canvas	219,559,244,570	21.0	11.66	inside	0:00
+text	play	canvas	360,559,385,570	21.0	11.66	inside	0:10
+text	play	canvas	502,559,527,570	21.0	11.55	inside	0:20
+text	play	canvas	643,559,668,570	21.0	11.54	inside	0:30
+text	play	canvas	784,559,809,570	21.0	11.55	inside	0:40
+text	play	canvas	926,559,951,570	21.0	11.66	inside	0:50
+text	play	canvas	50,607,110,623	22.5	7.37	inside	Lockpick
+text	play	canvas	188,609,194,619	21.0	4.74	inside	1
+text	play	canvas	255,609,281,622	21.0	7.58	inside	pick
+text	play	canvas	50,647,120,660	22.5	13.36	inside	Technician
+text	play	canvas	187,649,194,659	21.0	8.60	inside	2
+text	play	canvas	50,688,96,700	22.5	13.36	inside	Carrier
+text	play	canvas	187,689,194,700	21.0	8.60	inside	3
+text	play	canvas	1136,556,1212,577	40.5	12.76	inside	0:14.1
+text	play	canvas	1127,613,1164,627	21.0	13.36	inside	Again
+text	play	canvas	1198,612,1253,627	21.0	13.36	inside	Speed 1x
+text	play	canvas	1129,660,1243,673	21.0	13.36	inside	Back to the plan (R)
+text	play	canvas	1160,692,1190,706	21.0	9.79	inside	Try 1
+text	play	canvas	24,22,213,38	22.5	12.85	inside	The Marlowe Savings Bank
+text	play	canvas	48,48,137,63	21.0	15.31	inside	Open the vault
+text	play	canvas	48,71,123,86	21.0	15.31	inside	Lift the gold
+text	play	canvas	48,94,196,106	21.0	15.31	inside	All three back at the van
+text	play	canvas	1157,24,1207,37	21.0	13.40	inside	Help (H)
+text	play	canvas	557,390,724,415	36.0	5.73	inside	Spotted at 0:14
+text	play	canvas	494,426,785,442	22.5	15.11	inside	Harlan saw the Lockpick in the west corridor.
+text	play	canvas	457,469,579,484	21.0	13.36	inside	Back to the plan (R)
+text	play	canvas	745,469,832,484	21.0	13.36	inside	Watch it again
+screen	play	drawn
+shot	play	prototypes/clockwork-heist/evidence/play.png
+responds	changed	64

@@ -1,0 +1,133 @@
+# The one-shot's small check (check-run/1).
+# Written by one-shot-check.sh --record: the results are /prototype's reading of
+# evidence/self-check.tsv; never edited by hand.
+kind: check-run/1
+engine: web
+browser: "HeadlessChrome/158.0.0.0"
+time: "2026-12-11 12:58:36"
+checks:
+  - id: boots
+    result: pass
+    evidence:
+      - "evidence/self-check.tsv"
+  - id: shot
+    result: pass
+    evidence:
+      - "evidence/play.png"
+  - id: outlines
+    result: pass
+    evidence:
+      - "evidence/figures.png"
+  - id: brief-words
+    result: pass
+    evidence:
+      - "evidence/brief-words.tsv"
+  - id: emoji
+    result: pass
+    evidence:
+      - "evidence/self-check.tsv"
+  - id: nearest-game
+    result: pass
+    evidence:
+      - "evidence/nearest-game.txt"
+brief_checklist:
+  - id: L1
+    result: pass
+    evidence: "evidence/plan.png"
+    item: "Look: a hand-built architect's model of a small city bank at night, on a planner's desk under a lamp. Walls are cut away at waist height so every room is open from above. Crew and guards are painted wooden figurines, each with its own outline: a lean lockpick with a satchel, a technician with a headset and case, a broad carrier with a duffel, and capped guards holding torches. Palette: walnut and cream card for the building, brass for things you can use, crew in teal, mustard and coral, guards in navy, alarm red only when someone is spotted; shadows cool blue, lamp light warm. Signature: each guard's sight is a cone of torchlight sweeping the floor, and the timeline looks like a brass clock mechanism. Every figure modelled, never emoji or plain shapes. *(provisional)*"
+  - id: L2
+    result: pass
+    evidence: "evidence/figures.png"
+    item: "Models: made with Blender scripts if Blender installs on the build machine; built in code otherwise, and the handover says which."
+  - id: L3
+    result: pass
+    evidence: "evidence/plan.png"
+    item: "References: none named; the planning-table scene of a heist film is the mood. *(guessed)*"
+  - id: L4
+    result: pass
+    evidence: "index.html:508"
+    item: "View: 3D · Camera: angled dollhouse view, about 50 degrees, with rotate and zoom. *(provisional)*"
+  - id: F1
+    result: pass
+    evidence: "evidence/plan.png"
+    item: "The cutaway bank model: rooms, doors, vault and exit, with rotate and zoom"
+  - id: F2
+    result: pass
+    evidence: "evidence/play.png"
+    item: "Planning: lay a route per crew member, add, edit and delete waits; the plan is kept between runs"
+  - id: F3
+    result: pass
+    evidence: "evidence/escape.png"
+    item: "Playback on a timeline: play, pause, speed and scrub; no control of the crew during the run"
+  - id: F4
+    result: pass
+    evidence: "evidence/escape.png"
+    item: "Three specialists: the lockpick opens locked doors and the vault (it takes seconds), the technician cuts the cameras for a limited time, the carrier alone can lift the loot and is slower carrying it"
+  - id: F5
+    result: pass
+    evidence: "evidence/plan.png"
+    item: "Guards on fixed routes with sight drawn as a torch cone, sweeping cameras, and a suspicion mark that fills and drains"
+  - id: F6
+    result: pass
+    evidence: "evidence/play.png"
+    item: "Spotted freezes the run and shows who saw whom, where and when"
+  - id: F7
+    result: pass
+    evidence: "evidence/escape.png"
+    item: "Steal and escape: once the loot is lifted the music shifts and the exit is shown; a result card with tries and time"
+  - id: M1
+    result: pass
+    evidence: "evidence/plan.png"
+    item: "The bank model sits lit on the desk, guards already walking their loops."
+  - id: M2
+    result: pass
+    evidence: "evidence/plan.png"
+    item: "A prompt points at the lockpick: click her, then the side door, the corridor and the vault door, and a dotted route appears."
+  - id: M3
+    result: pass
+    evidence: "evidence/play.png"
+    item: "Press Play."
+  - id: M4
+    result: pass
+    evidence: "evidence/play.png"
+    item: "She walks it, a guard's torch cone sweeps over her at the corner, and the run freezes with a red ring at 0:14."
+  - id: M5
+    result: pass
+    evidence: "evidence/first4.png"
+    item: "Drag a 4-second wait in before the corner and press Play again: the cone passes and she slips by."
+  - id: M6
+    result: pass
+    evidence: "evidence/escape.png"
+    item: "Then you add the technician to cut the camera and the carrier to lift the loot."
+  - id: M7
+    result: not_run
+    mark: not assessed
+    why: "The brief's (guessed) marker, not a sentence to build"
+    item: "*(guessed)*"
+  - id: C1
+    result: pass
+    evidence: "evidence/first4.png"
+    item: "The first real snag comes in minutes 2 to 4: two guards' routes cross outside the vault, leaving a gap of a few seconds, while the vault takes time to pick and the camera has to be off."
+  - id: C2
+    result: pass
+    evidence: "evidence/win.png"
+    item: "Three crew timings must line up."
+  - id: C3
+    result: pass
+    evidence: "evidence/play.png"
+    item: "Being spotted freezes the run and costs only a rewind; your plan is kept."
+  - id: C4
+    result: pass
+    evidence: "evidence/win.png"
+    item: "The result card counts tries and heist time against a target to beat."
+  - id: C5
+    result: not_run
+    mark: not assessed
+    why: "The brief's (provisional) marker, not a sentence to build"
+    item: "*(provisional)*"
+measures:
+  - id: step-time
+    value: 5.600
+    unit: ms
+    by: browser
+    detail: "mean 0.014 ms, slowest 5.600 ms, 1224 steps"

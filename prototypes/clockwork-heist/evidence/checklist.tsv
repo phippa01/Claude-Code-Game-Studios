@@ -1,0 +1,23 @@
+L1	pass	evidence/plan.png	A cream card bank with waist-high cut walls on a blueprint sheet on a walnut desk, lit warm from a lamp at the top left against a dark room; teal, mustard and coral crew figurines and navy guards with yellow torch cones; brass-edged clock timeline; red appears only on the Spotted mark (evidence/play.png). Figures and their outlines: evidence/figures.png
+L2	pass	evidence/figures.png	Blender installed (5.3.1); every figure and prop is built by tools/build_models.py and loaded from models.js
+L3	pass	evidence/plan.png	No reference was named; the scene is a planning table: model, blueprint, desk lamp, mug
+L4	pass	index.html:508	3D, starting tilt 50 degrees from config.js (cam_elevation); drag turns and tilts (index.html:117), the wheel zooms; a real-mouse drag and wheel each changed the picture in a one-off browser run
+F1	pass	evidence/plan.png	Named rooms, side and front doors, vault door, vault and the van as exit; turn and zoom as L4
+F2	pass	evidence/play.png	The check's own clicks laid the Lockpick's three-stop route; in a one-off real-mouse run ArrowUp lengthened a wait, Backspace deleted a stop, dragging a knob set a 4 s wait, and the plan was unchanged after a failed run (index.html:444-467)
+F3	pass	evidence/escape.png	Timeline with playhead, Play/Pause, Speed and ruler scrub (index.html:803); in a one-off real-mouse run Space paused, S doubled the speed, and a click on the model during a run changed nothing
+F4	pass	evidence/escape.png	Pick blocks on the Lockpick's track for the side door and vault, 'camera dark 12s' after the Technician's cut, the Carrier holding the gold; carry speed and timings in config.js
+F5	pass	evidence/plan.png	Two guards on fixed rounds with torch cones, a sweeping camera cone; the suspicion mark fills and drains at index.html:380-381 and is drawn at index.html:886
+F6	pass	evidence/play.png	'Spotted at 0:14 - Harlan saw the Lockpick in the west corridor', run frozen, red mark on the spot
+F7	pass	evidence/escape.png	After the lift the van is ringed and labelled 'EXIT: the van' and the beat changes to the faster escape pattern (index.html:1040; never heard); result card with heist time and tries: evidence/win.png
+M1	pass	evidence/plan.png	The lit model on the desk with both guards mid-round before any plan exists
+M2	pass	evidence/plan.png	The prompt 'Click the Lockpick...'; the check's run then clicked her card, the side door, the corridor and the vault door, and the lesson moved on a step each time (index.html:492)
+M3	pass	evidence/play.png	Space started the run in the check's own run
+M4	pass	evidence/play.png	She is caught at the corridor corner by Harlan's torch; the run freezes at 0:14 with a red mark over her
+M5	pass	evidence/first4.png	With a 4 s wait at the corridor stop she passes the corner and is caught later, at 0:27 in the vault lobby; the drag itself was done with a real mouse in a one-off browser run
+M6	pass	evidence/escape.png	The lesson's last line hands over the Technician and Carrier (index.html:492); a full three-crew plan runs to a clean getaway (evidence/win.png)
+M7	not_assessed	-	The brief's (guessed) marker, not a sentence to build
+C1	pass	evidence/first4.png	Harlan and Pike's rounds meet at the vault lobby; the vault takes 6 s to pick and the camera watches the lobby until cut (config.js). Whether the snag lands in minutes 2 to 4 is for play to say
+C2	pass	evidence/win.png	The one known solution needs all three: the cut must cover the pick and the carry, and each waits on the guards
+C3	pass	evidence/play.png	Freeze card offers 'Back to the plan'; the plan was unchanged after R in a one-off real-mouse run (index.html:467)
+C4	pass	evidence/win.png	'Heist time 2:05 (a star for 2:20 or under)' and 'Solved on try 1 (a star for 12 or fewer)'
+C5	not_assessed	-	The brief's (provisional) marker, not a sentence to build
