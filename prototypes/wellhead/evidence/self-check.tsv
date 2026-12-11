@@ -1,0 +1,118 @@
+time	2026-12-11 10:58:43
+keep	lines	0	pinned	0
+briefword	Like factory	shown	evidence/play.png
+briefword	simulators	shown	evidence/play.png
+briefword	something where you	shown	evidence/play.png
+briefword	Like a world builder	shown	evidence/play.png
+briefword	that	missed	a filler word from the transcript, not a look word
+briefword	Like the Copper Baron	shown	evidence/play.png
+briefword	2D	shown	evidence/play.png
+briefword	3D	shown	evidence/figures.png
+checklist	L1	unlisted	-	Look: clean, realistic-leaning 3D of a dry outback basin; ochre earth, steel-grey rigs, bright yellow pipes, gas flares glowing at night as the signature detail; every figure modelled, never emoji or plain shapes. *(guessed)*	
+checklist	L2	unlisted	-	References: factory/optimisation games (layout puzzles), the Copper Baron game (negotiating with counterparties).	
+checklist	L3	unlisted	-	View: 3D · Camera: angled top-down, about 50 degrees, with pan, zoom and rotate, like a model railway. *(guessed)*	
+checklist	F1	unlisted	-	3D basin map with hidden gas pockets, revealed by surveying	
+checklist	F2	unlisted	-	Drilling wells: cost, chance of a dud, output that declines over time	
+checklist	F3	unlisted	-	Building pipelines and compressors (longer distance costs more)	
+checklist	F4	unlisted	-	Weekly moving gas price with a simple chart	
+checklist	F5	unlisted	-	Negotiated long-term contracts with buyers (price, volume, length)	
+checklist	F6	unlisted	-	Cash, loan and simple company accounts	
+checklist	F7	unlisted	-	One rival producer competing for contracts · later (not in the first playable, decision 0003)	
+checklist	S1	unlisted	-	drilling / gas wells · in the slice	
+checklist	S2	unlisted	-	pipelines and compressors · in the slice	
+checklist	S3	unlisted	-	gas market price · in the slice	
+checklist	S4	unlisted	-	negotiation with counterparties · thin stand-in	
+checklist	S5	unlisted	-	business finances (loan, cash) · thin stand-in	
+checklist	M1	unlisted	-	You start with a bank loan and one survey report showing likely gas.	
+checklist	M2	unlisted	-	You drill your first well, lay a pipe to the sales point, and watch your first gas sale land as cash at the weekly price tick.	
+checklist	M3	unlisted	-	*(guessed)*	
+checklist	C1	unlisted	-	Around minute 5 the price crashes and an early well starts declining, squeezing a company that is over-borrowed and fully exposed to the daily price.	
+checklist	C2	unlisted	-	A rival producer then starts bidding for the same buyers.	
+checklist	C3	unlisted	-	Later years bring bigger fields that need compressors and longer pipes.	
+checklist	C4	unlisted	-	*(guessed)*	
+conflict	rival producer	later	F7	one rival producer competing for contracts · later (not in the first playable, decision 0003)
+webgl	ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)
+browser	HeadlessChrome/158.0.0.0
+console	play	922	[.WebGL-0x1efc00347800]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels
+scene	play	0	title
+scene	play	1	play
+scene	play	69	pause
+measure	step-time	play	0.019	1.200	162
+lane	play	stop	2.7	988
+console	play	0	[.WebGL-0x1efc00347800]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels
+console	play	0	[.WebGL-0x1efc00347800]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels (this message will no longer repeat)
+uncaught	play	0
+text	play	html	14,15,131,46	25.5	11.40	inside	WELLHEAD
+text	play	html	170,9,200,23	25.5	7.17	inside	Date
+text	play	html	170,22,297,48	25.5	15.44	inside	Year 1 · Week 1
+text	play	html	344,11,376,25	25.5	7.17	inside	Cash
+text	play	html	344,24,404,50	25.5	15.44	inside	$14.0M
+text	play	html	468,11,536,25	25.5	7.17	inside	Bank loan
+text	play	html	468,24,528,50	25.5	15.44	inside	$14.0M
+text	play	html	592,11,681,25	25.5	7.17	inside	Market price
+text	play	html	592,24,669,50	25.5	15.44	inside	$8.50/GJ
+text	play	html	674,32,710,49	25.5	7.17	inside	steady
+text	play	html	876,11,981,25	25.5	7.17	inside	Gas sold / week
+text	play	html	876,24,913,50	25.5	15.44	inside	0 TJ
+text	play	html	73,81,79,94	15.0	6.91	inside	1
+text	play	html	29,118,69,132	16.5	14.88	inside	Inspect
+text	play	html	73,153,79,166	15.0	6.91	inside	2
+text	play	html	34,190,64,204	16.5	14.88	inside	Lease
+text	play	html	73,225,79,238	15.0	6.91	inside	3
+text	play	html	31,262,67,276	16.5	14.88	inside	Survey
+text	play	html	73,297,79,310	15.0	1.60	inside	4
+text	play	html	38,334,60,348	16.5	1.35	inside	Drill
+text	play	html	73,369,79,382	15.0	6.91	inside	5
+text	play	html	37,406,61,420	16.5	14.88	inside	Pipe
+text	play	html	73,441,79,454	15.0	6.91	inside	6
+text	play	html	28,478,70,492	16.5	14.88	inside	Big pipe
+text	play	html	73,513,79,526	15.0	6.91	inside	7
+text	play	html	17,550,81,564	16.5	14.88	inside	Compressor
+text	play	html	73,585,79,598	15.0	6.91	inside	8
+text	play	html	28,622,70,636	16.5	14.88	inside	Remove
+text	play	html	946,88,994,106	22.5	1.24	inside	Buyers
+text	play	html	1056,88,1120,106	22.5	6.91	inside	Accounts
+text	play	html	1185,88,1227,106	22.5	6.91	inside	Wells
+text	play	html	971,141,1094,163	22.5	14.88	inside	Corella Creek Gas
+text	play	html	971,162,1055,177	22.5	6.91	inside	Town gas utility
+text	play	html	1178,153,1243,167	22.5	1.01	inside	Open to talks
+text	play	html	923,189,952,204	22.5	6.91	inside	Need
+text	play	html	1204,189,1251,204	22.5	6.91	inside	0 / 30 TJ
+text	play	html	923,209,951,224	22.5	6.91	inside	Trust
+text	play	html	1205,209,1251,224	22.5	6.91	inside	70 / 100
+text	play	html	923,237,1052,252	22.5	6.91	inside	No pipe to their gate yet
+text	play	html	1202,237,1241,252	18.0	10.71	inside	Haggle
+text	play	html	971,293,1108,315	18.0	14.88	inside	Saltbush Fertilisers
+text	play	html	971,314,1049,329	18.0	6.91	inside	Fertiliser plant
+text	play	html	1171,305,1243,319	18.0	2.66	inside	Not talking yet
+text	play	html	923,341,952,356	18.0	6.91	inside	Need
+text	play	html	1204,341,1251,356	18.0	6.91	inside	0 / 70 TJ
+text	play	html	923,361,951,376	18.0	6.91	inside	Trust
+text	play	html	1205,361,1251,376	18.0	6.91	inside	55 / 100
+text	play	html	923,389,1052,404	18.0	6.91	inside	No pipe to their gate yet
+text	play	html	1203,389,1241,404	18.0	1.24	inside	Haggle
+text	play	html	923,415,1230,445	18.0	6.91	inside	Wants long, reliable supply and pays more the longer you com
+text	play	html	971,479,1100,521	18.0	14.88	inside	Barra Ridge Power Station
+text	play	html	971,521,1045,536	18.0	6.91	inside	Power station
+text	play	html	1171,501,1243,515	18.0	2.66	inside	Not talking yet
+text	play	html	923,546,952,561	18.0	6.91	inside	Need
+text	play	html	1197,546,1251,561	18.0	6.91	inside	0 / 140 TJ
+text	play	html	923,566,951,581	18.0	6.91	inside	Trust
+text	play	html	1205,566,1251,581	18.0	6.91	inside	50 / 100
+text	play	html	923,594,1052,609	18.0	6.91	inside	No pipe to their gate yet
+text	play	html	1203,594,1241,609	18.0	1.24	inside	Haggle
+text	play	html	923,620,1240,650	18.0	6.91	inside	Huge appetite, tight-fisted, short on patience. Prefers shor
+text	play	html	912,673,1257,718	18.0	7.17	inside	Gas not under contract sells automatically at the market pri
+text	play	html	113,89,200,107	18.0	10.98	inside	First steps
+text	play	html	370,84,381,107	25.5	6.91	inside	–
+text	play	html	143,119,380,172	25.5	14.88	inside	Pick the Drill tool (key 4) and drill where the heat map in 
+text	play	html	143,182,363,235	25.5	13.34	inside	Lay a pipe from the well to the Corella Creek gate station, 
+text	play	html	143,244,351,279	25.5	13.34	inside	Haggle a contract with the town gas utility (Buyers panel, H
+text	play	html	143,289,381,342	25.5	13.34	inside	Grow: lease and survey more blocks, and pipe gas to the fert
+text	play	html	143,351,379,404	25.5	13.34	inside	Pass mark: repay the bank loan before the end of Year 5. You
+text	play	html	377,630,483,648	25.5	15.57	inside	Corella Creek Gas
+text	play	html	396,648,475,663	25.5	15.57	inside	Not connected
+text	play	html	548,79,732,97	25.5	10.71	inside	PAUSED · Space to resume
+screen	play	drawn
+shot	play	prototypes/wellhead/evidence/play.png
+responds	changed	4

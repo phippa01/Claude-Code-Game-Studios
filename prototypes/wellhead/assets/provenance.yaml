@@ -1,0 +1,53 @@
+# Where each file in assets/ and vendor/ came from, one entry per file. The field names are the
+# provenance record's, so the entries carry over when the game grows.
+# - path: assets/hit.wav      # relative to this game's folder
+#   origin: ai                # ai | bought | cc0 | you | outsourced | template | plugin | licensed | code | unknown
+#   tool: "what made or fetched it: the generator, or the script for code"
+#   model: "the model ID, when a model made it or an AI wrote its code"
+#   source: {vendor: "who made or sold it", product: "its name", url: "where from"}   # a download
+#   licence: {id: CC0-1.0}    # a download: the SPDX id where one exists
+#   date: 2026-01-31
+#   ships: true               # false for a file only the build uses
+#   placeholder: true         # until it is replaced; leave the line out otherwise
+- path: vendor/three.js
+  origin: licensed
+  source: {product: three.js, version: "0.186.1", url: https://threejs.org}
+  licence: {id: MIT}
+  tool: "esbuild 0.28.2, one plain script for play from a file"
+  date: 2026-12-11
+  ships: true
+- path: assets/fonts/barlow-condensed-latin-600-normal.woff2
+  origin: licensed
+  source: {vendor: Jeremy Tribby, product: Barlow Condensed (via @fontsource/barlow-condensed), version: "5.3.1", url: https://fontsource.org/fonts/barlow-condensed}
+  licence: {id: OFL-1.1}
+  tool: "npm pack @fontsource/barlow-condensed"
+  date: 2026-12-11
+  ships: true
+- path: assets/fonts/barlow-condensed-latin-700-normal.woff2
+  origin: licensed
+  source: {vendor: Jeremy Tribby, product: Barlow Condensed (via @fontsource/barlow-condensed), version: "5.3.1", url: https://fontsource.org/fonts/barlow-condensed}
+  licence: {id: OFL-1.1}
+  tool: "npm pack @fontsource/barlow-condensed"
+  date: 2026-12-11
+  ships: true
+- path: assets/fonts/ibm-plex-sans-latin-400-normal.woff2
+  origin: licensed
+  source: {vendor: IBM, product: IBM Plex Sans (via @fontsource/ibm-plex-sans), version: "5.3.1", url: https://fontsource.org/fonts/ibm-plex-sans}
+  licence: {id: OFL-1.1}
+  tool: "npm pack @fontsource/ibm-plex-sans"
+  date: 2026-12-11
+  ships: true
+- path: assets/fonts/ibm-plex-sans-latin-500-normal.woff2
+  origin: licensed
+  source: {vendor: IBM, product: IBM Plex Sans (via @fontsource/ibm-plex-sans), version: "5.3.1", url: https://fontsource.org/fonts/ibm-plex-sans}
+  licence: {id: OFL-1.1}
+  tool: "npm pack @fontsource/ibm-plex-sans"
+  date: 2026-12-11
+  ships: true
+- path: assets/fonts/ibm-plex-sans-latin-600-normal.woff2
+  origin: licensed
+  source: {vendor: IBM, product: IBM Plex Sans (via @fontsource/ibm-plex-sans), version: "5.3.1", url: https://fontsource.org/fonts/ibm-plex-sans}
+  licence: {id: OFL-1.1}
+  tool: "npm pack @fontsource/ibm-plex-sans"
+  date: 2026-12-11
+  ships: true
