@@ -52,17 +52,22 @@ public static class NeonCityBuilder
     private enum BlockKind { Buildings, AlleyX, AlleyZ, Plaza, Garage }
 
     // Neon sub-mesh slots.
-    private const int Pink = 0, Cyan = 1, Purple = 2, White = 3;
+    private const int Pink = 0, Cyan = 1, Purple = 2, White = 3, Red = 4, Green = 5;
+    private const int NeonSlots = 6;
+
+    // Building mesh material slots: four facade styles, then the plain dark roof/trim material.
+    private const int Classic = 0, Office = 1, Residential = 2, GlassTower = 3, RoofSub = 4;
+    private const int FacadeSlots = 5;
 
     private static System.Random _rng;
     private static Shader _litShader;
     private static Mesh _meshContainer;
-    private static int _signCount, _signLights, _billboardCount, _kickerAlleys;
+    private static int _signCount, _signLights, _billboardCount, _kickerAlleys, _roofSignCount, _roofLights, _steamVents;
 
-    private static Material _facade, _roof, _asphalt, _deck, _pavement, _plaza, _lineWhite, _lineEdge, _concrete, _glass;
-    private static Material _neonPink, _neonCyan, _neonPurple, _neonWhite, _neonAmber, _beamAmber, _beamCore, _tailRed, _tailRedStatic;
+    private static Material _roof, _shopfront, _lightCone, _steam, _asphalt, _deck, _pavement, _plaza, _lineWhite, _lineEdge, _concrete, _glass;
+    private static Material _neonPink, _neonCyan, _neonPurple, _neonWhite, _neonRed, _neonGreen, _neonAmber, _beamAmber, _beamCore, _tailRed, _tailRedStatic;
     private static Material _carBody, _carTrim, _rim, _rubber, _trail, _rain;
-    private static Material[] _neonSet;
+    private static Material[] _neonSet, _facadeSet;
     private static Material[] _trafficBodies;
     private static readonly List<Material> _signMats = new List<Material>();
     private static readonly List<Color> _signColors = new List<Color>();
@@ -95,7 +100,7 @@ public static class NeonCityBuilder
     {
         _rng = new System.Random(Seed);
         _meshContainer = null;
-        _signCount = _signLights = _billboardCount = _kickerAlleys = 0;
+        _signCount = _signLights = _billboardCount = _kickerAlleys = _roofSignCount = _roofLights = _steamVents = 0;
         _dropOffs.Clear();
         _probes.Clear();
         _signMats.Clear();
@@ -147,6 +152,8 @@ public static class NeonCityBuilder
 
         Progress("Boundary and skyline", 0.56f);
         BuildBoundaryAndSkyline();
+        Progress("Street furniture", 0.58f);
+        BuildStreetFurniture();
         Progress("Expressway", 0.6f);
         BuildExpressway();
         BuildGarage();
@@ -337,8 +344,10 @@ public static class NeonCityBuilder
     {
         Rect interior = BlockInterior(bx, bz);
         BlockKind kind = _kinds[bx, bz];
-        MeshBuilder facade = new MeshBuilder(2);
-        MeshBuilder neon = new MeshBuilder(4);
+        MeshBuilder facade = new MeshBuilder(FacadeSlots);
+        MeshBuilder neon = new MeshBuilder(NeonSlots);
+        MeshBuilder shops = new MeshBuilder(1);
+        MeshBuilder cones = new MeshBuilder(1);
         List<Rect> regions = new List<Rect>();
 
         switch (kind)
@@ -381,15 +390,17 @@ public static class NeonCityBuilder
             Subdivide(region, lots, 0);
             foreach (Rect lot in lots)
             {
-                BuildBuilding(lot, region, facade, neon, kind == BlockKind.Garage);
+                BuildBuilding(lot, region, facade, neon, shops, kind == BlockKind.Garage);
             }
         }
 
-        StreetLamps(interior, neon, facade, kind == BlockKind.Garage);
+        StreetLamps(interior, neon, facade, cones, kind == BlockKind.Garage);
 
         string id = $"{bx}_{bz}";
-        MeshObject("Block " + id, facade, new[] { _facade, _roof }, _cityRoot, true);
+        MeshObject("Block " + id, facade, _facadeSet, _cityRoot, true);
         MeshObject("Neon " + id, neon, _neonSet, _cityRoot, false);
+        MeshObject("Shopfronts " + id, shops, new[] { _shopfront }, _cityRoot, false);
+        MeshObject("Light Cones " + id, cones, new[] { _lightCone }, _cityRoot, false);
     }
 
     private static void Subdivide(Rect r, List<Rect> lots, int depth)
@@ -414,7 +425,7 @@ public static class NeonCityBuilder
         }
     }
 
-    private static void BuildBuilding(Rect lot, Rect region, MeshBuilder facade, MeshBuilder neon, bool low)
+    private static void BuildBuilding(Rect lot, Rect region, MeshBuilder facade, MeshBuilder neon, MeshBuilder shops, bool low)
     {
         Rect b = Inset(lot, 0.6f);
         if (b.width < 6f || b.height < 6f || InExpresswayBand(b)) return;
@@ -425,18 +436,40 @@ public static class NeonCityBuilder
         if (low) height = Mathf.Min(height, 24f);
         height = Mathf.Max(10f, height);
 
+        int style = PickFacadeStyle(height);
         Vector2 windowScale = new Vector2(1f / 25.6f, 1f / 28.8f);
         Vector2 offset = new Vector2(_rng.Next(8) / 8f, _rng.Next(8) / 8f);
-        facade.Box(new Vector3(b.xMin, 0f, b.yMin), new Vector3(b.xMax, height, b.yMax), 0, 1, windowScale, offset, 1f / 8f);
+        facade.Box(new Vector3(b.xMin, 0f, b.yMin), new Vector3(b.xMax, height, b.yMax), style, RoofSub, windowScale, offset, 1f / 8f);
 
+        // Horizontal ledges every few floors break up the flat boxes (not on glass towers, which stay sleek).
+        if (style != GlassTower && Chance(0.55f))
+        {
+            float step = 3.6f * _rng.Next(2, 5);
+            for (float y = step; y < height - 2f; y += step)
+            {
+                Solid(facade, new Vector3(b.xMin - 0.25f, y - 0.15f, b.yMin - 0.25f), new Vector3(b.xMax + 0.25f, y + 0.15f, b.yMax + 0.25f));
+            }
+        }
+
+        // Stepped towers: up to two narrower tiers on top of tall buildings.
         Rect top = b;
         float topHeight = height;
-        if (height > 45f && b.width > 16f && b.height > 16f && Chance(0.5f))
+        if (height > 45f && b.width > 16f && b.height > 16f && Chance(0.55f))
         {
+            Parapet(facade, b, height);
             top = Inset(b, Range(2.5f, 5f));
             topHeight = height + Range(10f, 35f);
-            facade.Box(new Vector3(top.xMin, height, top.yMin), new Vector3(top.xMax, topHeight, top.yMax), 0, 1, windowScale, offset, 1f / 8f);
+            facade.Box(new Vector3(top.xMin, height, top.yMin), new Vector3(top.xMax, topHeight, top.yMax), style, RoofSub, windowScale, offset, 1f / 8f);
+            if (topHeight > 85f && top.width > 12f && top.height > 12f && Chance(0.5f))
+            {
+                Parapet(facade, top, topHeight);
+                top = Inset(top, Range(2f, 3.5f));
+                float next = topHeight + Range(8f, 20f);
+                facade.Box(new Vector3(top.xMin, topHeight, top.yMin), new Vector3(top.xMax, next, top.yMax), style, RoofSub, windowScale, offset, 1f / 8f);
+                topHeight = next;
+            }
         }
+        Parapet(facade, top, topHeight);
 
         AddCollider(new Vector3(b.center.x, height * 0.5f, b.center.y), new Vector3(b.width, height, b.height));
 
@@ -445,7 +478,134 @@ public static class NeonCityBuilder
         if (Mathf.Abs(b.xMax - region.xMax) < 1.5f) faces.Add(Vector3.right);
         if (Mathf.Abs(b.yMin - region.yMin) < 1.5f) faces.Add(Vector3.back);
         if (Mathf.Abs(b.yMax - region.yMax) < 1.5f) faces.Add(Vector3.forward);
+        RoofClutter(facade, neon, top, topHeight, faces);
+        Shopfronts(shops, b, faces);
         DecorateBuilding(b, height, faces, neon, top, topHeight);
+    }
+
+    // Tall buildings lean to glass and offices, low ones to apartments.
+    private static int PickFacadeStyle(float height)
+    {
+        float pick = (float)_rng.NextDouble();
+        if (height > 70f) return pick < 0.5f ? GlassTower : pick < 0.8f ? Office : Classic;
+        if (height > 35f) return pick < 0.2f ? GlassTower : pick < 0.55f ? Office : pick < 0.85f ? Classic : Residential;
+        return pick < 0.55f ? Residential : pick < 0.9f ? Classic : Office;
+    }
+
+    // A dark box in the roof/trim material.
+    private static void Solid(MeshBuilder mb, Vector3 min, Vector3 max)
+    {
+        mb.Box(min, max, RoofSub, RoofSub, Vector2.one * 0.25f, Vector2.zero, 0.25f);
+    }
+
+    // Low wall around a roof edge.
+    private static void Parapet(MeshBuilder facade, Rect r, float y)
+    {
+        const float t = 0.3f, h = 0.9f;
+        Solid(facade, new Vector3(r.xMin, y, r.yMin), new Vector3(r.xMax, y + h, r.yMin + t));
+        Solid(facade, new Vector3(r.xMin, y, r.yMax - t), new Vector3(r.xMax, y + h, r.yMax));
+        Solid(facade, new Vector3(r.xMin, y, r.yMin + t), new Vector3(r.xMin + t, y + h, r.yMax - t));
+        Solid(facade, new Vector3(r.xMax - t, y, r.yMin + t), new Vector3(r.xMax, y + h, r.yMax - t));
+    }
+
+    private static Vector3 RandomPointIn(Rect r, float y)
+    {
+        return new Vector3(Mathf.Lerp(r.xMin, r.xMax, (float)_rng.NextDouble()), y, Mathf.Lerp(r.yMin, r.yMax, (float)_rng.NextDouble()));
+    }
+
+    // Air-con units, water tanks, antennas with red warning lights, and the odd rooftop sign.
+    private static void RoofClutter(MeshBuilder facade, MeshBuilder neon, Rect top, float y, List<Vector3> faces)
+    {
+        Rect area = Inset(top, 2f);
+        if (area.width < 2f || area.height < 2f) return;
+
+        int units = _rng.Next(1, 5);
+        for (int i = 0; i < units; i++)
+        {
+            float sx = Mathf.Min(Range(1.2f, 2.4f), area.width), sz = Mathf.Min(Range(1.2f, 2.4f), area.height), sh = Range(0.8f, 1.6f);
+            Vector3 c = RandomPointIn(Inset(area, Mathf.Min(sx, sz) * 0.5f), y);
+            Solid(facade, c - new Vector3(sx * 0.5f, 0f, sz * 0.5f), c + new Vector3(sx * 0.5f, sh, sz * 0.5f));
+        }
+
+        if (Chance(0.3f) && area.width > 6f && area.height > 6f)
+        {
+            Vector3 c = RandomPointIn(Inset(area, 2f), y);
+            for (int k = 0; k < 4; k++)
+            {
+                Vector3 leg = c + new Vector3(k < 2 ? -0.9f : 0.9f, 0f, k % 2 == 0 ? -0.9f : 0.9f);
+                Solid(facade, leg - new Vector3(0.1f, 0f, 0.1f), leg + new Vector3(0.1f, 1.3f, 0.1f));
+            }
+            facade.Cylinder(c + Vector3.up * 1.3f, 1.4f, 2.6f, 14, RoofSub, RoofSub);
+        }
+
+        if (Chance(0.5f))
+        {
+            float mast = y > 80f ? Range(12f, 24f) : Range(4f, 10f);
+            Vector3 c = RandomPointIn(area, y);
+            Solid(facade, c - new Vector3(0.1f, 0f, 0.1f), c + new Vector3(0.1f, mast, 0.1f));
+            neon.Strip(c + new Vector3(-0.22f, mast, -0.22f), c + new Vector3(0.22f, mast + 0.4f, 0.22f), Red);
+            if (mast > 10f) neon.Strip(c + new Vector3(-0.18f, mast * 0.55f, -0.18f), c + new Vector3(0.18f, mast * 0.55f + 0.3f, 0.18f), Red);
+        }
+
+        if (y > 28f && _roofSignCount < 40 && top.width > 9f && top.height > 9f && Chance(0.22f))
+        {
+            RoofSign(facade, neon, top, y, faces);
+        }
+    }
+
+    // A holographic billboard on posts at the street-side edge of a roof, visible from blocks away.
+    private static void RoofSign(MeshBuilder facade, MeshBuilder neon, Rect top, float y, List<Vector3> faces)
+    {
+        Vector3 face = faces.Count > 0 ? faces[_rng.Next(faces.Count)] : (Chance(0.5f) ? Vector3.forward : Vector3.right);
+        bool facesZ = face.z != 0f;
+        float span = facesZ ? top.width : top.height;
+        float depth = facesZ ? top.height : top.width;
+        float width = Mathf.Min(span - 1.5f, Range(9f, 16f));
+        if (width < 6f) return;
+        float height = width * Range(0.35f, 0.5f);
+        float lift = Range(1.5f, 3f);
+        Vector3 along = facesZ ? Vector3.right : Vector3.forward;
+        Vector3 baseCenter = new Vector3(top.center.x, y, top.center.y) + face * (depth * 0.5f - 1.2f);
+        Vector3 center = baseCenter + Vector3.up * (lift + height * 0.5f);
+
+        GameObject board = Cube("Roof Sign", center, Quaternion.LookRotation(face), new Vector3(width, height, 0.35f), _adMats[_rng.Next(_adMats.Count)], _propsRoot, false);
+        Hologram holo = board.AddComponent<Hologram>();
+        holo.ScrollSpeed = new Vector2(Range(0.02f, 0.06f), 0f);
+        holo.FlickerRate = Range(0.2f, 0.5f);
+        _roofSignCount++;
+
+        for (int s = -1; s <= 1; s += 2)
+        {
+            Vector3 post = baseCenter + along * (s * width * 0.35f) - face * 0.3f;
+            Solid(facade, post - new Vector3(0.15f, 0f, 0.15f), post + new Vector3(0.15f, lift + height * 0.5f, 0.15f));
+        }
+        int color = _rng.Next(3);
+        Vector3 halfAlong = along * (width * 0.5f + 0.3f);
+        Vector3 thick = Abs(face) * 0.2f;
+        neon.Strip(center - halfAlong - thick + Vector3.up * (height * 0.5f + 0.05f), center + halfAlong + thick + Vector3.up * (height * 0.5f + 0.25f), color);
+        neon.Strip(center - halfAlong - thick - Vector3.up * (height * 0.5f + 0.25f), center + halfAlong + thick - Vector3.up * (height * 0.5f + 0.05f), color);
+        if (_roofLights < 20)
+        {
+            PointLight("Roof Sign Light", center + face * 4f, color == Pink ? PinkColor : color == Cyan ? CyanColor : PurpleColor, 4f, 26f, _lightsRoot);
+            _roofLights++;
+        }
+    }
+
+    // Lit shop windows along the ground floor of every street-facing wall.
+    private static void Shopfronts(MeshBuilder shops, Rect b, List<Vector3> faces)
+    {
+        foreach (Vector3 face in faces)
+        {
+            float faceWidth = face.x != 0f ? b.height : b.width;
+            float width = faceWidth - 1.2f;
+            if (width < 3f) continue;
+            Vector3 along = new Vector3(Mathf.Abs(face.z), 0f, Mathf.Abs(face.x));
+            Vector3 c = FaceCenter(b, face) + face * 0.06f;
+            Vector3 half = along * (width * 0.5f);
+            float u0 = _rng.Next(4) * 0.25f, u1 = u0 + width / 16f;
+            shops.Quad(c - half + Vector3.up * 0.3f, c + half + Vector3.up * 0.3f, c + half + Vector3.up * 3.4f, c - half + Vector3.up * 3.4f, face,
+                new Vector2(u0, 0f), new Vector2(u1, 0f), new Vector2(u1, 1f), new Vector2(u0, 1f), 0);
+        }
     }
 
     private static bool InExpresswayBand(Rect b)
@@ -563,7 +723,7 @@ public static class NeonCityBuilder
         Band(neon, position - Vector3.up * y, along, face, width + 0.6f, y + height * 0.5f + 0.2f, 0.2f, frameColor);
     }
 
-    private static void StreetLamps(Rect interior, MeshBuilder neon, MeshBuilder facade, bool garageBlock)
+    private static void StreetLamps(Rect interior, MeshBuilder neon, MeshBuilder facade, MeshBuilder cones, bool garageBlock)
     {
         for (int side = 0; side < 4; side++)
         {
@@ -580,12 +740,14 @@ public static class NeonCityBuilder
                     default: basePoint = new Vector3(Mathf.Lerp(interior.xMin, interior.xMax, t), 0f, interior.yMax - 1f); toRoad = Vector3.forward; break;
                 }
                 if (garageBlock && side == 1 && basePoint.z < interior.yMin + 26f) continue;
-                facade.Box(basePoint + new Vector3(-0.12f, 0f, -0.12f), basePoint + new Vector3(0.12f, 7f, 0.12f), 1, 1, Vector2.one, Vector2.zero, 1f);
+                Solid(facade, basePoint + new Vector3(-0.12f, 0f, -0.12f), basePoint + new Vector3(0.12f, 7f, 0.12f));
                 Vector3 armEnd = basePoint + toRoad * 1.8f + Vector3.up * 7f;
-                facade.Box(Vector3.Min(basePoint + Vector3.up * 6.9f, armEnd) - new Vector3(0.06f, 0f, 0.06f),
-                           Vector3.Max(basePoint + Vector3.up * 7.05f, armEnd) + new Vector3(0.06f, 0f, 0.06f), 1, 1, Vector2.one, Vector2.zero, 1f);
+                Solid(facade, Vector3.Min(basePoint + Vector3.up * 6.9f, armEnd) - new Vector3(0.06f, 0f, 0.06f),
+                           Vector3.Max(basePoint + Vector3.up * 7.05f, armEnd) + new Vector3(0.06f, 0f, 0.06f));
                 Vector3 head = armEnd - Vector3.up * 0.1f;
                 neon.Strip(head - new Vector3(0.35f, 0.08f, 0.35f), head + new Vector3(0.35f, 0.02f, 0.35f), White);
+                // Fake volumetric light: a soft additive cone from the lamp to the wet road, glowing in the rain.
+                cones.Frustum(head - Vector3.up * 0.08f, 0.3f, 3.4f, head.y - 0.1f, 16, 0);
             }
         }
     }
@@ -648,7 +810,7 @@ public static class NeonCityBuilder
         Wall(new Vector3(lo, 0f, lo), new Vector3(hi, 5f, -inner));
         Wall(new Vector3(lo, 0f, CityMax + inner), new Vector3(hi, 5f, hi));
 
-        MeshBuilder edge = new MeshBuilder(4);
+        MeshBuilder edge = new MeshBuilder(NeonSlots);
         edge.Strip(new Vector3(-inner - 0.05f, 4.9f, lo), new Vector3(-inner + 0.1f, 5.1f, hi), Cyan);
         edge.Strip(new Vector3(CityMax + inner - 0.1f, 4.9f, lo), new Vector3(CityMax + inner + 0.05f, 5.1f, hi), Cyan);
         edge.Strip(new Vector3(lo, 4.9f, -inner - 0.05f), new Vector3(hi, 5.1f, -inner + 0.1f), Cyan);
@@ -659,7 +821,7 @@ public static class NeonCityBuilder
         edge.Strip(new Vector3(lo, 0.6f, CityMax + inner - 0.1f), new Vector3(hi, 0.8f, CityMax + inner + 0.05f), Pink);
 
         // Distant towers beyond the walls (no colliders): depth and glow on the horizon.
-        MeshBuilder skyline = new MeshBuilder(2);
+        MeshBuilder skyline = new MeshBuilder(FacadeSlots);
         Vector2 windowScale = new Vector2(1f / 25.6f, 1f / 28.8f);
         for (int side = 0; side < 4; side++)
         {
@@ -680,7 +842,7 @@ public static class NeonCityBuilder
                         default: center = new Vector3(t, 0f, CityMax + outward); break;
                     }
                     Vector3 half = new Vector3(footprint * 0.5f, 0f, footprint * 0.5f);
-                    skyline.Box(center - half, center + half + Vector3.up * height, 0, 1, windowScale,
+                    skyline.Box(center - half, center + half + Vector3.up * height, PickFacadeStyle(height), RoofSub, windowScale,
                         new Vector2(_rng.Next(8) / 8f, _rng.Next(8) / 8f), 1f / 8f);
                     if (Chance(0.35f))
                     {
@@ -689,8 +851,154 @@ public static class NeonCityBuilder
                 }
             }
         }
-        MeshObject("Skyline", skyline, new[] { _facade, _roof }, _cityRoot, false);
+        MeshObject("Skyline", skyline, _facadeSet, _cityRoot, false);
         MeshObject("Boundary Neon", edge, _neonSet, _cityRoot, false);
+    }
+
+    // ------------------------------------------------------------------ Street furniture
+
+    private static bool BuiltUp(int bx, int bz)
+    {
+        if (bx < 0 || bz < 0 || bx >= N || bz >= N) return false;
+        BlockKind kind = _kinds[bx, bz];
+        return kind == BlockKind.Buildings || kind == BlockKind.AlleyX || kind == BlockKind.AlleyZ;
+    }
+
+    // Traffic lights at every junction, cables strung across the streets, and steam rising from road vents.
+    private static void BuildStreetFurniture()
+    {
+        MeshBuilder metal = new MeshBuilder(FacadeSlots);
+        MeshBuilder glow = new MeshBuilder(NeonSlots);
+        Transform steamRoot = new GameObject("Steam Vents").transform;
+        steamRoot.SetParent(_propsRoot, false);
+        float corner = HalfRoad + 1.2f;
+
+        for (int i = 0; i <= N; i++)
+        {
+            for (int j = 0; j <= N; j++)
+            {
+                Vector3 c = new Vector3(i * S, 0f, j * S);
+                // Two poles on opposite corners (off the expressway's diagonal), one arm over each road.
+                for (int s = -1; s <= 1; s += 2)
+                {
+                    Vector3 pole = c + new Vector3(s * corner, 0f, -s * corner);
+                    if (pole.x < 1f || pole.z < 1f || pole.x > CityMax - 1f || pole.z > CityMax - 1f) continue;
+                    bool armAlongX = s > 0;
+                    Vector3 armDir = armAlongX ? new Vector3(-Mathf.Sign(pole.x - c.x), 0f, 0f) : new Vector3(0f, 0f, -Mathf.Sign(pole.z - c.z));
+                    Solid(metal, pole - new Vector3(0.15f, 0f, 0.15f), pole + new Vector3(0.15f, 6.6f, 0.15f));
+                    Vector3 armEnd = pole + armDir * 6f + Vector3.up * 6.3f;
+                    Solid(metal, Vector3.Min(pole + Vector3.up * 6.2f, armEnd) - new Vector3(0.07f, 0f, 0.07f),
+                                 Vector3.Max(pole + Vector3.up * 6.4f, armEnd) + new Vector3(0.07f, 0f, 0.07f));
+                    Vector3 head = armEnd - Vector3.up * 0.95f;
+                    Solid(metal, head - new Vector3(0.22f, 0.75f, 0.22f), head + new Vector3(0.22f, 0.75f, 0.22f));
+                    // The north-south road shows green, the east-west road red, on both faces of the head.
+                    Vector3 facing = armAlongX ? Vector3.forward : Vector3.right;
+                    Vector3 lampHalf = armAlongX ? new Vector3(0.14f, 0.14f, 0.03f) : new Vector3(0.03f, 0.14f, 0.14f);
+                    Vector3 lamp = head + Vector3.up * (armAlongX ? -0.45f : 0.45f);
+                    for (int f = -1; f <= 1; f += 2)
+                    {
+                        Vector3 p = lamp + facing * (f * 0.24f);
+                        glow.Strip(p - lampHalf, p + lampHalf, armAlongX ? Green : Red);
+                    }
+                }
+            }
+        }
+
+        for (int line = 1; line < N; line++)
+        {
+            for (int seg = 0; seg < N; seg++)
+            {
+                for (int axis = 0; axis < 2; axis++)
+                {
+                    bool alongZ = axis == 0;
+                    float c = line * S;
+                    float a = seg * S + HalfRoad + 6f, b = (seg + 1) * S - HalfRoad - 6f;
+                    bool sidesBuilt = alongZ ? BuiltUp(line - 1, seg) && BuiltUp(line, seg) : BuiltUp(seg, line - 1) && BuiltUp(seg, line);
+                    if (sidesBuilt && Chance(0.45f))
+                    {
+                        int count = _rng.Next(1, 4);
+                        for (int k = 0; k < count; k++)
+                        {
+                            float along = Range(a, b);
+                            float reach = HalfRoad + SidewalkW + 0.6f;
+                            Vector3 p0 = alongZ ? new Vector3(c - reach, Range(6.5f, 9.5f), along) : new Vector3(along, Range(6.5f, 9.5f), c - reach);
+                            Vector3 p1 = alongZ ? new Vector3(c + reach, Range(6.5f, 9.5f), along) : new Vector3(along, Range(6.5f, 9.5f), c + reach);
+                            float sag = Range(0.5f, 1.4f);
+                            List<Vector3> points = new List<Vector3>();
+                            for (int t = 0; t <= 10; t++)
+                            {
+                                float u = t / 10f;
+                                points.Add(Vector3.Lerp(p0, p1, u) + Vector3.down * (sag * 4f * u * (1f - u)));
+                            }
+                            if (Chance(0.25f)) glow.Wire(points, 0.08f, _rng.Next(3));
+                            else metal.Wire(points, 0.05f, RoofSub);
+                        }
+                    }
+                    if (_steamVents < 24 && Chance(0.1f))
+                    {
+                        float along = Range(a, b);
+                        float across = c + (Chance(0.5f) ? -1f : 1f) * Range(1f, 6f);
+                        AddSteamVent(alongZ ? new Vector3(across, 0.05f, along) : new Vector3(along, 0.05f, across), steamRoot);
+                    }
+                }
+            }
+        }
+
+        MeshObject("Street Furniture", metal, _facadeSet, _cityRoot, true);
+        MeshObject("Street Lights", glow, _neonSet, _cityRoot, false);
+    }
+
+    // A slow column of steam from a road vent: soft lavender puffs that grow, drift and fade.
+    private static void AddSteamVent(Vector3 position, Transform parent)
+    {
+        GameObject go = new GameObject("Steam Vent");
+        go.transform.SetParent(parent, false);
+        go.transform.SetPositionAndRotation(position, Quaternion.Euler(-90f, 0f, 0f)); // particle cone points up
+        ParticleSystem ps = go.AddComponent<ParticleSystem>();
+        ps.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear); // duration can only be set while stopped
+        ParticleSystem.MainModule main = ps.main;
+        main.duration = 5f;
+        main.loop = true;
+        main.prewarm = true;
+        main.startLifetime = new ParticleSystem.MinMaxCurve(3.5f, 5.5f);
+        main.startSpeed = new ParticleSystem.MinMaxCurve(0.6f, 1.4f);
+        main.startSize = new ParticleSystem.MinMaxCurve(1.4f, 2.6f);
+        main.startRotation = new ParticleSystem.MinMaxCurve(0f, Mathf.PI * 2f);
+        main.startColor = new Color(1f, 1f, 1f, 0.22f);
+        main.maxParticles = 50;
+        main.simulationSpace = ParticleSystemSimulationSpace.World;
+        main.gravityModifier = -0.015f;
+
+        ParticleSystem.EmissionModule emission = ps.emission;
+        emission.rateOverTime = 7f;
+
+        ParticleSystem.ShapeModule shape = ps.shape;
+        shape.shapeType = ParticleSystemShapeType.Cone;
+        shape.angle = 10f;
+        shape.radius = 0.4f;
+
+        ParticleSystem.SizeOverLifetimeModule size = ps.sizeOverLifetime;
+        size.enabled = true;
+        size.size = new ParticleSystem.MinMaxCurve(1f, AnimationCurve.Linear(0f, 0.6f, 1f, 2f));
+
+        ParticleSystem.RotationOverLifetimeModule spin = ps.rotationOverLifetime;
+        spin.enabled = true;
+        spin.z = new ParticleSystem.MinMaxCurve(-0.4f, 0.4f);
+
+        ParticleSystem.ColorOverLifetimeModule color = ps.colorOverLifetime;
+        color.enabled = true;
+        Gradient fade = new Gradient();
+        fade.SetKeys(
+            new[] { new GradientColorKey(Color.white, 0f), new GradientColorKey(Color.white, 1f) },
+            new[] { new GradientAlphaKey(0f, 0f), new GradientAlphaKey(1f, 0.25f), new GradientAlphaKey(0f, 1f) });
+        color.color = new ParticleSystem.MinMaxGradient(fade);
+
+        ParticleSystemRenderer renderer = go.GetComponent<ParticleSystemRenderer>();
+        renderer.sharedMaterial = _steam;
+        renderer.renderMode = ParticleSystemRenderMode.Billboard;
+        renderer.shadowCastingMode = ShadowCastingMode.Off;
+        renderer.receiveShadows = false;
+        _steamVents++;
     }
 
     private static void Wall(Vector3 min, Vector3 max)
@@ -1343,7 +1651,7 @@ public static class NeonCityBuilder
                 probe.boxProjection = true;
                 probe.size = new Vector3(span + 10f, 70f, span + 10f);
                 probe.center = new Vector3(0f, 25f, 0f);
-                probe.resolution = 128;
+                probe.resolution = 256;
                 probe.hdr = true;
                 probe.blendDistance = 8f;
                 probe.clearFlags = ReflectionProbeClearFlags.SolidColor;
@@ -1393,14 +1701,30 @@ public static class NeonCityBuilder
 
     private static void CreateMaterials()
     {
-        MakeWindowTextures(out Texture2D windowAlbedo, out Texture2D windowEmission);
-        _facade = Lit("Facade", Color.white, 0.6f, 0.3f, windowAlbedo, windowEmission, Color.white * 1.4f);
+        string[] facadeNames = { "Facade Classic", "Facade Office", "Facade Residential", "Facade Glass" };
+        _facadeSet = new Material[FacadeSlots];
+        for (int style = 0; style < FacadeSlots - 1; style++)
+        {
+            MakeFacadeTextures(style, out Texture2D facadeAlbedo, out Texture2D facadeEmission);
+            bool glass = style == GlassTower;
+            _facadeSet[style] = Lit(facadeNames[style], Color.white, glass ? 0.93f : 0.6f, glass ? 0.85f : 0.3f,
+                facadeAlbedo, facadeEmission, Color.white * (glass ? 1.6f : 1.4f));
+        }
         _roof = Lit("Roof", new Color(0.035f, 0.035f, 0.05f), 0.35f, 0f);
+        _facadeSet[RoofSub] = _roof;
+        Texture2D shopTexture = MakeShopfrontTexture();
+        _shopfront = Lit("Shopfront", Color.white, 0.85f, 0f, shopTexture, shopTexture, Color.white * 2f);
+        _lightCone = TransparentMaterial("Light Cone", "Universal Render Pipeline/Unlit", new Color(1f, 0.9f, 0.78f, 0.16f), MakeConeTexture(), true);
+        _steam = TransparentMaterial("Steam", "Universal Render Pipeline/Particles/Unlit", new Color(0.62f, 0.56f, 0.78f, 1f), MakeSoftTexture(), false);
 
-        MakeAsphaltTextures(out Texture2D asphaltAlbedo, out Texture2D asphaltGloss);
+        MakeAsphaltTextures(out Texture2D asphaltAlbedo, out Texture2D asphaltGloss, out Texture2D asphaltNormal);
         _asphalt = Lit("Asphalt", Color.white, 1f, 0f, asphaltAlbedo);
         _asphalt.SetTexture("_MetallicGlossMap", asphaltGloss);
         _asphalt.EnableKeyword("_METALLICSPECGLOSSMAP");
+        // Bumpy grain on dry asphalt, flat mirror puddles: puddles read as wet because they are the only smooth patches.
+        _asphalt.SetTexture("_BumpMap", asphaltNormal);
+        _asphalt.SetFloat("_BumpScale", 1f);
+        _asphalt.EnableKeyword("_NORMALMAP");
         EditorUtility.SetDirty(_asphalt);
 
         _deck = Lit("Deck", new Color(0.07f, 0.07f, 0.09f), 0.85f, 0.1f);
@@ -1421,7 +1745,9 @@ public static class NeonCityBuilder
         _beamCore = Neon("Beacon Core", new Color(1f, 0.7f, 0.3f), 14f);
         _tailRed = Neon("Tail Light Player", new Color(1f, 0.05f, 0.08f), 2.5f);
         _tailRedStatic = Neon("Tail Light Traffic", new Color(1f, 0.05f, 0.08f), 4f);
-        _neonSet = new[] { _neonPink, _neonCyan, _neonPurple, _neonWhite };
+        _neonRed = Neon("Neon Red", new Color(1f, 0.07f, 0.05f), 6f);
+        _neonGreen = Neon("Neon Green", new Color(0.1f, 1f, 0.45f), 5f);
+        _neonSet = new[] { _neonPink, _neonCyan, _neonPurple, _neonWhite, _neonRed, _neonGreen };
 
         _carBody = Lit("Car Paint", new Color(0.16f, 0.05f, 0.32f), 0.88f, 0.7f);
         _rubber = Lit("Rubber", new Color(0.02f, 0.02f, 0.025f), 0.3f, 0f);
@@ -1483,14 +1809,24 @@ public static class NeonCityBuilder
     // Additive transparent particle material, set up by hand because no material inspector runs here.
     private static Material Additive(string name, Color color)
     {
-        Material m = new Material(FindShader("Universal Render Pipeline/Particles/Unlit"));
+        return TransparentMaterial(name, "Universal Render Pipeline/Particles/Unlit", color, null, true);
+    }
+
+    // Transparent, double-sided, no depth write: additive (glow, light) or alpha-blended (steam, smoke).
+    private static Material TransparentMaterial(string name, string shaderName, Color color, Texture baseMap, bool additive)
+    {
+        Material m = new Material(FindShader(shaderName));
         m.SetColor("_BaseColor", color);
+        if (baseMap != null) m.SetTexture("_BaseMap", baseMap);
         m.SetFloat("_Surface", 1f);
-        m.SetFloat("_Blend", 2f);
+        m.SetFloat("_Blend", additive ? 2f : 0f);
         m.SetFloat("_SrcBlend", (float)UnityEngine.Rendering.BlendMode.SrcAlpha);
-        m.SetFloat("_DstBlend", (float)UnityEngine.Rendering.BlendMode.One);
+        m.SetFloat("_DstBlend", (float)(additive ? UnityEngine.Rendering.BlendMode.One : UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha));
         if (m.HasProperty("_SrcBlendAlpha")) m.SetFloat("_SrcBlendAlpha", (float)UnityEngine.Rendering.BlendMode.One);
-        if (m.HasProperty("_DstBlendAlpha")) m.SetFloat("_DstBlendAlpha", (float)UnityEngine.Rendering.BlendMode.One);
+        if (m.HasProperty("_DstBlendAlpha"))
+        {
+            m.SetFloat("_DstBlendAlpha", (float)(additive ? UnityEngine.Rendering.BlendMode.One : UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha));
+        }
         m.SetFloat("_ZWrite", 0f);
         m.SetFloat("_Cull", 0f);
         m.SetOverrideTag("RenderType", "Transparent");
@@ -1535,75 +1871,216 @@ public static class NeonCityBuilder
         return texture;
     }
 
-    // 8x8 windows per tile: dark facade, glass, and a random mix of warm, cool, pink and cyan lit windows.
-    private static void MakeWindowTextures(out Texture2D albedo, out Texture2D emission)
+    // One tile = 8x8 cells of 32 px; the building UVs map a cell to 3.2 m wide by 3.6 m tall (one window, one floor).
+    // Style 0 classic punched windows, 1 office glass ribbons, 2 residential pairs with balcony rails, 3 glass tower.
+    private static void MakeFacadeTextures(int style, out Texture2D albedo, out Texture2D emission)
     {
         const int size = 256, cell = 32;
         Color[] a = new Color[size * size];
         Color[] e = new Color[size * size];
-        Color wall = new Color(0.05f, 0.055f, 0.075f);
-        Color glass = new Color(0.1f, 0.11f, 0.15f);
+        int seed = 1000 * (style + 1);
         for (int cy = 0; cy < 8; cy++)
         {
             for (int cx = 0; cx < 8; cx++)
             {
-                bool lit = Hash(cx, cy, 7) < 0.42f;
-                float pick = Hash(cx, cy, 11);
-                Color litColor = pick < 0.55f ? new Color(1f, 0.72f, 0.42f)
-                    : pick < 0.8f ? new Color(0.6f, 0.82f, 1f)
-                    : pick < 0.92f ? new Color(1f, 0.4f, 0.85f)
-                    : new Color(0.35f, 1f, 1f);
-                litColor *= 0.45f + 0.55f * Hash(cx, cy, 13);
-                bool blinds = Hash(cx, cy, 17) < 0.3f;
                 for (int py = 0; py < cell; py++)
                 {
                     for (int px = 0; px < cell; px++)
                     {
                         int x = cx * cell + px, y = cy * cell + py;
-                        int i = y * size + x;
-                        bool window = px >= 5 && px < 27 && py >= 6 && py < 26 && px != 16;
-                        Color baseColor = wall * (0.88f + 0.24f * Hash(x, y, 3));
-                        if (px == 0 || py == 0) baseColor *= 0.6f;
-                        Color glow = Color.black;
-                        if (window)
-                        {
-                            baseColor = glass;
-                            if (lit) glow = litColor * (blinds && py % 3 == 0 ? 0.3f : 1f);
-                        }
+                        FacadePixel(style, seed, cx, cy, px, py, x, y, out Color baseColor, out Color glow);
                         baseColor.a = 1f;
                         glow.a = 1f;
-                        a[i] = baseColor;
-                        e[i] = glow;
+                        a[y * size + x] = baseColor;
+                        e[y * size + x] = glow;
                     }
                 }
             }
         }
-        albedo = SaveTexture(NewTexture(size, size, false), a, "Windows Albedo");
-        emission = SaveTexture(NewTexture(size, size, false), e, "Windows Emission");
+        string name = "Facade " + style;
+        albedo = SaveTexture(NewTexture(size, size, false), a, name + " Albedo");
+        emission = SaveTexture(NewTexture(size, size, false), e, name + " Emission");
     }
 
-    // Wet asphalt: dark noisy base, and a smoothness map (alpha) with glossy puddles.
-    private static void MakeAsphaltTextures(out Texture2D albedo, out Texture2D gloss)
+    private static Color WindowLight(float pick)
+    {
+        return pick < 0.5f ? new Color(1f, 0.72f, 0.42f)
+            : pick < 0.75f ? new Color(0.6f, 0.82f, 1f)
+            : pick < 0.88f ? new Color(1f, 0.4f, 0.85f)
+            : new Color(0.35f, 1f, 1f);
+    }
+
+    private static void FacadePixel(int style, int seed, int cx, int cy, int px, int py, int x, int y, out Color baseColor, out Color glow)
+    {
+        glow = Color.black;
+        float grain = 0.88f + 0.24f * Hash(x, y, seed + 3);
+        switch (style)
+        {
+            case Office:
+            {
+                // Continuous glass ribbon per floor, mullions every half cell; offices lit in runs of two cells.
+                baseColor = new Color(0.085f, 0.09f, 0.105f) * grain;
+                if (py >= 9 && py < 29)
+                {
+                    baseColor = px % 16 == 0 ? new Color(0.03f, 0.03f, 0.035f) : new Color(0.07f, 0.085f, 0.11f);
+                    if (px % 16 != 0 && Hash(cx / 2, cy, seed + 7) < 0.5f)
+                    {
+                        Color light = Hash(cx / 2, cy, seed + 11) < 0.7f ? new Color(0.75f, 0.85f, 1f) : new Color(1f, 0.85f, 0.6f);
+                        glow = light * (0.45f + 0.5f * Hash(cx / 2, cy, seed + 13)) * (py > 25 ? 1.25f : 0.85f);
+                    }
+                }
+                break;
+            }
+            case Residential:
+            {
+                // Two small windows per cell over a balcony rail; warm walls; TV-blue and neon-tinted rooms.
+                baseColor = new Color(0.08f, 0.058f, 0.066f) * grain;
+                if (py >= 3 && py < 6 && px >= 1 && px < 31) baseColor = new Color(0.17f, 0.17f, 0.19f);
+                int window = px < 16 ? 0 : 1;
+                bool inWindow = (px >= 4 && px < 13 || px >= 19 && px < 28) && py >= 10 && py < 26;
+                if (inWindow)
+                {
+                    baseColor = new Color(0.09f, 0.1f, 0.13f);
+                    if (Hash(cx * 2 + window, cy, seed + 7) < 0.5f)
+                    {
+                        float pick = Hash(cx * 2 + window, cy, seed + 11);
+                        Color light = pick < 0.5f ? new Color(1f, 0.7f, 0.4f) : pick < 0.7f ? new Color(1f, 0.45f, 0.8f)
+                            : pick < 0.85f ? new Color(0.4f, 0.95f, 1f) : new Color(0.5f, 0.6f, 1f);
+                        glow = light * (0.4f + 0.6f * Hash(cx * 2 + window, cy, seed + 13));
+                    }
+                }
+                break;
+            }
+            case GlassTower:
+            {
+                // Dark mirror glass, thin mullions and floor slabs; lit floor edges and a few late-night offices.
+                baseColor = new Color(0.025f, 0.035f, 0.055f) * (0.9f + 0.2f * py / 32f);
+                if (px == 0 || px == 16) baseColor = new Color(0.12f, 0.13f, 0.16f);
+                if (py < 2) baseColor = new Color(0.01f, 0.01f, 0.015f);
+                if (py == 2 && Hash(0, cy, seed + 5) < 0.6f) glow = new Color(0.3f, 0.6f, 1f) * 0.7f;
+                if (py >= 4 && Hash(cx, cy, seed + 7) < 0.18f) glow = new Color(0.8f, 0.9f, 1f) * (0.5f + 0.3f * Hash(cx, cy, seed + 13));
+                break;
+            }
+            default:
+            {
+                // Classic punched windows (the original look).
+                baseColor = new Color(0.05f, 0.055f, 0.075f) * grain;
+                if (px == 0 || py == 0) baseColor *= 0.6f;
+                bool window = px >= 5 && px < 27 && py >= 6 && py < 26 && px != 16;
+                if (window)
+                {
+                    baseColor = new Color(0.1f, 0.11f, 0.15f);
+                    if (Hash(cx, cy, seed + 7) < 0.42f)
+                    {
+                        bool blinds = Hash(cx, cy, seed + 17) < 0.3f;
+                        glow = WindowLight(Hash(cx, cy, seed + 11)) * (0.45f + 0.55f * Hash(cx, cy, seed + 13)) * (blinds && py % 3 == 0 ? 0.3f : 1f);
+                    }
+                }
+                break;
+            }
+        }
+    }
+
+    // Ground-floor shop windows: four 4 m shops per tile, each with a coloured sign band and a lit interior.
+    private static Texture2D MakeShopfrontTexture()
+    {
+        const int w = 256, h = 64, shop = 64;
+        Color[] p = new Color[w * h];
+        Color[] signs = { PinkColor, CyanColor, PurpleColor, AmberColor };
+        Color[] interiors = { new Color(1f, 0.78f, 0.55f), new Color(0.7f, 0.9f, 1f), new Color(1f, 0.6f, 0.85f), new Color(0.9f, 0.95f, 0.85f) };
+        for (int y = 0; y < h; y++)
+        {
+            for (int x = 0; x < w; x++)
+            {
+                int s = x / shop, sx = x % shop;
+                Color c;
+                if (sx < 3 || sx >= shop - 3 || y < 2) c = new Color(0.02f, 0.02f, 0.025f);           // mullions, sill
+                else if (y >= h - 12) c = y >= h - 10 && y < h - 2 ? signs[(s + 1) % 4] * 0.9f : new Color(0.02f, 0.02f, 0.025f);
+                else
+                {
+                    float shade = Mathf.Lerp(0.35f, 0.75f, y / (float)(h - 12));
+                    if ((y - 4) % 12 < 2) shade *= 0.45f;                                             // shelves
+                    if (s == 2 && sx > 22 && sx < 42) shade *= 0.25f;                                 // a door
+                    c = interiors[s] * shade;
+                }
+                c.a = 1f;
+                p[y * w + x] = c;
+            }
+        }
+        return SaveTexture(NewTexture(w, h, false), p, "Shopfronts");
+    }
+
+    // Light cone: bright at the lamp (top, v = 1), fading to nothing at the ground.
+    private static Texture2D MakeConeTexture()
+    {
+        const int w = 8, h = 64;
+        Color[] p = new Color[w * h];
+        for (int y = 0; y < h; y++)
+        {
+            float v = y / (float)(h - 1);
+            float alpha = Mathf.Pow(v, 2.2f);
+            for (int x = 0; x < w; x++) p[y * w + x] = new Color(1f, 1f, 1f, alpha);
+        }
+        return SaveTexture(NewTexture(w, h, false), p, "Light Cone");
+    }
+
+    // Soft round puff for steam particles.
+    private static Texture2D MakeSoftTexture()
+    {
+        const int size = 64;
+        Color[] p = new Color[size * size];
+        for (int y = 0; y < size; y++)
+        {
+            for (int x = 0; x < size; x++)
+            {
+                float d = Vector2.Distance(new Vector2(x + 0.5f, y + 0.5f), new Vector2(size * 0.5f, size * 0.5f)) / (size * 0.5f);
+                float alpha = Mathf.Clamp01(1f - d);
+                alpha = alpha * alpha * (3f - 2f * alpha) * (0.75f + 0.25f * Fbm(x / (float)size, y / (float)size, 4, 404, 3));
+                p[y * size + x] = new Color(1f, 1f, 1f, alpha);
+            }
+        }
+        return SaveTexture(NewTexture(size, size, false), p, "Soft Puff");
+    }
+
+    // Wet asphalt: dark noisy base, a smoothness map (alpha) with glossy puddles, and a normal map whose bumps
+    // stop at the puddle edges so puddles stay mirror-flat.
+    private static void MakeAsphaltTextures(out Texture2D albedo, out Texture2D gloss, out Texture2D normal)
     {
         const int size = 256;
         Color[] a = new Color[size * size];
         Color[] g = new Color[size * size];
+        float[] height = new float[size * size];
         for (int y = 0; y < size; y++)
         {
             for (int x = 0; x < size; x++)
             {
                 float u = x / (float)size, v = y / (float)size;
                 float n = Fbm(u, v, 8, 101, 4);
-                float puddle = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.5f, 0.62f, Fbm(u, v, 4, 202, 3)));
+                float puddle = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.47f, 0.58f, Fbm(u, v, 4, 202, 3)));
                 float speck = Hash(x, y, 5) > 0.97f ? 0.05f : 0f;
-                float grey = (0.055f + n * 0.045f + speck) * Mathf.Lerp(1f, 0.55f, puddle);
+                float grey = (0.05f + n * 0.045f + speck) * Mathf.Lerp(1f, 0.5f, puddle);
                 a[y * size + x] = new Color(grey, grey, grey * 1.08f, 1f);
-                float smooth = Mathf.Lerp(Mathf.Lerp(0.45f, 0.7f, n), 0.97f, puddle);
+                float smooth = Mathf.Lerp(Mathf.Lerp(0.4f, 0.68f, n), 0.98f, puddle);
                 g[y * size + x] = new Color(0f, 0f, 0f, smooth);
+                float grit = Fbm(u, v, 64, 303, 2) * 0.7f + Hash(x, y, 9) * 0.3f;
+                height[y * size + x] = grit * (1f - puddle);
+            }
+        }
+        Color[] nm = new Color[size * size];
+        const float strength = 3.5f;
+        for (int y = 0; y < size; y++)
+        {
+            for (int x = 0; x < size; x++)
+            {
+                float dx = height[y * size + Mod(x + 1, size)] - height[y * size + Mod(x - 1, size)];
+                float dy = height[Mod(y + 1, size) * size + x] - height[Mod(y - 1, size) * size + x];
+                Vector3 n = new Vector3(-dx * strength, -dy * strength, 1f).normalized;
+                nm[y * size + x] = new Color(n.x * 0.5f + 0.5f, n.y * 0.5f + 0.5f, n.z * 0.5f + 0.5f, 1f);
             }
         }
         albedo = SaveTexture(NewTexture(size, size, false), a, "Asphalt Albedo");
         gloss = SaveTexture(NewTexture(size, size, true), g, "Asphalt Gloss");
+        normal = SaveTexture(NewTexture(size, size, true), nm, "Asphalt Normal");
     }
 
     private static Texture2D MakePavementTexture()
@@ -1967,6 +2444,62 @@ public static class NeonCityBuilder
                 new Vector2(x0, z0) * topUvScale, new Vector2(x1, z0) * topUvScale, new Vector2(x1, z1) * topUvScale, new Vector2(x0, z1) * topUvScale, topSub);
         }
 
+        // Upright cylinder with flat-shaded sides and a top cap (no bottom).
+        public void Cylinder(Vector3 baseCenter, float radius, float height, int segments, int sideSub, int topSub)
+        {
+            Vector3 topCenter = baseCenter + Vector3.up * height;
+            for (int i = 0; i < segments; i++)
+            {
+                Vector3 d0 = Direction(i, segments), d1 = Direction(i + 1, segments);
+                Vector3 b0 = baseCenter + d0 * radius, b1 = baseCenter + d1 * radius;
+                Vector3 t0 = topCenter + d0 * radius, t1 = topCenter + d1 * radius;
+                float u0 = i / (float)segments, u1 = (i + 1) / (float)segments;
+                Quad(b0, b1, t1, t0, (d0 + d1).normalized, new Vector2(u0, 0f), new Vector2(u1, 0f), new Vector2(u1, 1f), new Vector2(u0, 1f), sideSub);
+                Quad(topCenter, t0, t1, topCenter, Vector3.up, Vector2.zero, Vector2.zero, Vector2.zero, Vector2.zero, topSub);
+            }
+        }
+
+        // Open cone (wider at the bottom) hanging down from topCenter; V runs 0 at the bottom to 1 at the top.
+        public void Frustum(Vector3 topCenter, float topRadius, float bottomRadius, float height, int segments, int sub)
+        {
+            Vector3 bottomCenter = topCenter - Vector3.up * height;
+            for (int i = 0; i < segments; i++)
+            {
+                Vector3 d0 = Direction(i, segments), d1 = Direction(i + 1, segments);
+                float u0 = i / (float)segments, u1 = (i + 1) / (float)segments;
+                Quad(bottomCenter + d0 * bottomRadius, bottomCenter + d1 * bottomRadius, topCenter + d1 * topRadius, topCenter + d0 * topRadius,
+                    (d0 + d1).normalized, new Vector2(u0, 0f), new Vector2(u1, 0f), new Vector2(u1, 1f), new Vector2(u0, 1f), sub);
+            }
+        }
+
+        // Thin cable through a list of points: a cross of two ribbons, each visible from both sides.
+        public void Wire(IList<Vector3> points, float width, int sub)
+        {
+            float h = width * 0.5f;
+            for (int i = 0; i + 1 < points.Count; i++)
+            {
+                Vector3 p0 = points[i], p1 = points[i + 1];
+                Vector3 dir = (p1 - p0).normalized;
+                Vector3 side = Vector3.Cross(dir, Vector3.up);
+                side = side.sqrMagnitude < 1e-6f ? Vector3.right : side.normalized;
+                Vector3 up = Vector3.Cross(side, dir).normalized;
+                foreach (Vector3 n in new[] { side, -side })
+                {
+                    Quad(p0 - up * h, p1 - up * h, p1 + up * h, p0 + up * h, n, Vector2.zero, Vector2.right, Vector2.one, Vector2.up, sub);
+                }
+                foreach (Vector3 n in new[] { up, -up })
+                {
+                    Quad(p0 - side * h, p1 - side * h, p1 + side * h, p0 + side * h, n, Vector2.zero, Vector2.right, Vector2.one, Vector2.up, sub);
+                }
+            }
+        }
+
+        private static Vector3 Direction(int i, int segments)
+        {
+            float angle = Mathf.PI * 2f * i / segments;
+            return new Vector3(Mathf.Cos(angle), 0f, Mathf.Sin(angle));
+        }
+
         // Emissive strip: any two opposite corners, one material slot for every face.
         public void Strip(Vector3 cornerA, Vector3 cornerB, int sub)
         {
@@ -1996,6 +2529,7 @@ public static class NeonCityBuilder
                 mesh.SetTriangles(_triangles[i], i);
             }
             mesh.RecalculateBounds();
+            mesh.RecalculateTangents(); // needed for normal maps (the wet asphalt)
             return mesh;
         }
     }
