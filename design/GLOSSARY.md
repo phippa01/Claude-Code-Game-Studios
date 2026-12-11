@@ -56,6 +56,8 @@ _Avoid_: Turn off, idle, close
 The single price per unit of gas that moves once every game week; any gas not covered by a contract is sold at it automatically.
 _Avoid_: Spot price, daily price, weekly price
 
+It can fall below what gas costs you to produce, but never to zero.
+
 **Headline**:
 A news item that hints at a market price move a week or two ahead; it is usually, but not always, right.
 _Avoid_: Forecast, tip, event
@@ -123,6 +125,10 @@ _Avoid_: Booster, pump
 **Loan**:
 Money borrowed from the bank, charged interest every game week. You start with one and may take one more, at a higher rate.
 _Avoid_: Debt, credit, financing
+
+**Accounts panel**:
+The screen showing cash, loan balance, this week's income and costs, and a chart of cash and market price over time.
+_Avoid_: Ledger, finances screen, dashboard
 
 **Call in**:
 The bank demanding its loan back after cash stays below zero for four game weeks in a row, which busts the run.

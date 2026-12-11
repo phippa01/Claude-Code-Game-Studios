@@ -79,3 +79,6 @@ Around minute 5 the price crashes and an early well starts declining, squeezing 
 **Who it's for / what they feel:** Aaron, for now; the clever, competitive feeling of growing a small operation into an industrial business.
 
 **Games you love / don't:** Love factory/optimisation games and simulators (clever, start small and grow); love the Copper Baron game (negotiating with counterparties).
+
+---
+**Design decisions (2026-12-11):** A design interview settled the open points above. Where this brief differs, the decision records in `design/decisions/` and the terms in `design/GLOSSARY.md` win. In particular: winning is a pass mark plus a score (0004), and the first playable includes contracts (0003).
