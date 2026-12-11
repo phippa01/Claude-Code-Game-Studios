@@ -34,6 +34,14 @@ _Avoid_: Scan, exploration
 The probability, shown by a survey, that a well drilled at a spot will find gas.
 _Avoid_: Odds, likelihood, gas map
 
+**Lease block**:
+A square of the basin that must be owned before you can survey it or drill in it; the rival buys them too.
+_Avoid_: Plot, tile, claim, permit
+
+**Decline**:
+The steady fall in a well's output over about two to three game years after its first gas.
+_Avoid_: Depletion, drying up
+
 **Dud**:
 A well that finds no gas worth producing; its drilling cost is lost.
 _Avoid_: Dry hole, failed well
@@ -74,6 +82,14 @@ _Avoid_: Customer, counterparty, client
 The spot on the map where a buyer takes gas; a pipe must reach it before any contract with that buyer can be filled.
 _Avoid_: Sales point, hub, terminal
 
+**Buyer need**:
+The total weekly volume a buyer will contract for; once its contracts add up to it, the buyer signs nothing new until one ends.
+_Avoid_: Demand, capacity, slot
+
+**Trust**:
+A buyer's opinion of you, lowered by shortfalls; lower trust makes haggling with that buyer harder.
+_Avoid_: Reputation, relationship, goodwill
+
 **Haggle**:
 The back-and-forth of offers and counter-offers on price, weekly volume and length that produces a contract.
 _Avoid_: Negotiation round, bidding
@@ -85,6 +101,12 @@ _Avoid_: Reserve price, max price, limit
 **Patience**:
 How many more offers a buyer will hear before walking away from the haggle for a while.
 _Avoid_: Mood, tolerance, temper
+
+## Competition
+
+**Rival**:
+The single computer-run gas company that buys lease blocks, drills on the same map and haggles for the same buyer need.
+_Avoid_: Competitor, AI, opponent
 
 ## Pipes
 
