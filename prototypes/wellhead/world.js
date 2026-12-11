@@ -297,8 +297,9 @@
     for (const [x, z, ww, dd] of [[0, -d / 2, w, 0.02], [0, d / 2, w, 0.02], [-w / 2, 0, 0.02, d], [w / 2, 0, 0.02, d]]) g.add(box(ww, h, dd, m, x, h / 2, z));
     return g;
   }
-  function drillingRig() {
-    const g = new T3.Group(), steel = mat('steel', PAL.steel, { metalness: 0.55, roughness: 0.45 }), red = mat('rigRed', 0xb5452a);
+  const RIVAL = 0x2f8fb3; // the rival's company colour (ART_BIBLE.md)
+  function drillingRig(rival) {
+    const g = new T3.Group(), steel = mat('steel', PAL.steel, { metalness: 0.55, roughness: 0.45 }), red = rival ? mat('rivalPaint', RIVAL) : mat('rigRed', 0xb5452a);
     g.add(pad(2.6, 2.6));
     g.add(box(1.5, 0.35, 1.5, mat('sub', PAL.darkSteel, { metalness: 0.5 }), 0, 0.24, 0));
     const H = 3.6, b = 0.55, t = 0.14;
@@ -314,13 +315,13 @@
     }
     g.add(box(0.42, 0.2, 0.42, red, 0, 0.4 + H + 0.08, 0));
     const block = box(0.16, 0.28, 0.16, mat('yellow', PAL.pipe), 0, 2.2, 0); block.name = 'travel'; g.add(block);
-    g.add(box(0.9, 0.55, 0.6, mat('shed', PAL.white), 1.15, 0.33, 0.6));
+    g.add(box(0.9, 0.55, 0.6, rival ? mat('rivalPaint', RIVAL) : mat('shed', PAL.white), 1.15, 0.33, 0.6));
     g.add(box(0.7, 0.45, 0.5, mat('gen', 0x3f6f8f), -1.1, 0.29, 0.7));
     g.add(cyl(0.03, 0.03, 0.4, mat('dark', 0x333333), -1.25, 0.7, 0.75));
     for (let k = 0; k < 4; k++) g.add(cyl(0.05, 0.05, 1.4, mat('pipeRack', 0x6d6d6d, { metalness: 0.6 }), 0.6 + k * 0.12, 0.12, -1.0, 8).rotateZ(Math.PI / 2));
     return g;
   }
-  function wellhead(withFlare) {
+  function wellhead(withFlare, rival) {
     const g = new T3.Group(), red = mat('valve', PAL.valve, { roughness: 0.5 }), yel = mat('yellow', PAL.pipe, { roughness: 0.5, metalness: 0.2 });
     g.add(pad(1.8, 1.8));
     g.add(cyl(0.12, 0.14, 0.3, mat('steel', PAL.steel), 0, 0.2, 0));
@@ -329,7 +330,7 @@
     for (const y of [0.45, 0.78]) { const w = cyl(0.13, 0.13, 0.03, mat('wheel', 0x2c2c2c), 0.2, y, 0); w.rotation.z = Math.PI / 2; g.add(w); }
     g.add(cyl(0.05, 0.05, 0.8, yel, 0.45, 0.55, 0).rotateZ(Math.PI / 2));
     const sep = cyl(0.2, 0.2, 0.9, mat('tank', PAL.white, { roughness: 0.4 }), 0.6, 0.35, -0.5); sep.rotation.z = Math.PI / 2; g.add(sep);
-    g.add(box(0.5, 0.35, 0.35, mat('hut', 0xd8cfb8), -0.55, 0.2, 0.5));
+    g.add(box(0.5, 0.35, 0.35, rival ? mat('rivalPaint', RIVAL) : mat('hut', 0xd8cfb8), -0.55, 0.2, 0.5));
     if (withFlare) {
       const stack = cyl(0.04, 0.06, 2.0, mat('steel', PAL.steel), -0.7, 1.0, -0.6); g.add(stack);
       const flame = new T3.Sprite(new T3.SpriteMaterial({ map: flameTex, color: 0xffffff, blending: T3.AdditiveBlending, depthWrite: false, transparent: true }));
@@ -515,6 +516,7 @@
       }
     }
     for (const [id, o] of nodeObjs) if (!s.nodes.some(n => n.id === id)) { groups.nodes.remove(o.obj); nodeObjs.delete(id); }
+    syncRival(s);
     // pipes
     const live = new Set();
     for (const p of s.pipes) {
@@ -523,8 +525,45 @@
       const a = Sim.nodeById(s, p.a), b = Sim.nodeById(s, p.b);
       pipeObjs.set(p.id, makePipe(a, b, p.size));
     }
-    for (const [id, o] of pipeObjs) if (!live.has(id)) { groups.pipes.remove(o.group); o.group.traverse(x => x.geometry && x.geometry.dispose()); pipeObjs.delete(id); }
+    for (const [id, o] of pipeObjs) if (!o.rival && !live.has(id)) { groups.pipes.remove(o.group); o.group.traverse(x => x.geometry && x.geometry.dispose()); pipeObjs.delete(id); }
   }
+  // ---- The rival's land, wells and pipes (drawn in its own colour; its pipes are for show) ----
+  const rivalBlocks = new Set(), rivalWells = new Map(), rivalPipes = new Set();
+  function syncRival(s) {
+    for (const b of s.blocks) if (b.rival && !rivalBlocks.has(b.id)) {
+      rivalBlocks.add(b.id);
+      const bb = Sim.blockBounds(b.id);
+      const pts = lineOnGround([[bb.x0 + 0.2, bb.z0 + 0.2], [bb.x1 - 0.2, bb.z0 + 0.2], [bb.x1 - 0.2, bb.z1 - 0.2], [bb.x0 + 0.2, bb.z1 - 0.2], [bb.x0 + 0.2, bb.z0 + 0.2]], 0.14);
+      const lg = new T3.BufferGeometry(); lg.setAttribute('position', new T3.Float32BufferAttribute(pts, 3));
+      groups.blocks.add(new T3.LineSegments(lg, new T3.LineBasicMaterial({ color: 0x5cc3e6, transparent: true, opacity: 0.9 })));
+      const fill = blockFill(b.id, RIVAL, 0.06, 0.1); fill.material = new T3.MeshLambertMaterial({ color: RIVAL, transparent: true, opacity: 0.07, depthWrite: false }); groups.blocks.add(fill);
+      for (const [x, z] of [[bb.x0 + 0.4, bb.z0 + 0.4], [bb.x1 - 0.4, bb.z0 + 0.4], [bb.x1 - 0.4, bb.z1 - 0.4], [bb.x0 + 0.4, bb.z1 - 0.4]])
+        groups.blocks.add(placeOnGround(box(0.12, 0.8, 0.12, mat('rivalPaint', RIVAL), 0, 0.4, 0), x, z));
+      if (b.id !== [...rivalBlocks][0]) puffAt((bb.x0 + bb.x1) / 2, (bb.z0 + bb.z1) / 2);
+    }
+    const R = s.rival;
+    R.wells.forEach((w, i) => {
+      let o = rivalWells.get(w.id);
+      const want = w.status === 'drilling' ? 'rig' : w.status === 'dud' ? 'dud' : 'well';
+      if (!o || o.kind !== want) {
+        if (o) groups.wells.remove(o.obj);
+        const obj = want === 'rig' ? drillingRig(true) : want === 'dud' ? plugged() : wellhead(true, true);
+        placeOnGround(obj, w.x, w.z, hash(w.id, 3) * 6); obj.scale.setScalar(1.35);
+        o = { kind: want, obj, rival: true }; rivalWells.set(w.id, o); groups.wells.add(obj);
+        wellObjs.set('r' + w.id, o);
+      }
+      if (want === 'well' && !rivalPipes.has(w.id)) { // join to the nearest earlier rival well, or its buyer's gate
+        rivalPipes.add(w.id);
+        const prev = R.wells.slice(0, i).filter(q => q.status === 'producing');
+        const gate = CONFIG.buyers.find(c => c.id === w.to);
+        let to = gate, d = Math.hypot(gate.x - w.x, gate.z - w.z);
+        for (const q of prev) { const dq = Math.hypot(q.x - w.x, q.z - w.z); if (dq < d) { d = dq; to = q; } }
+        const pipe = makePipe({ x: w.x, z: w.z }, { x: to.x, z: to.z }, 'small');
+        pipe.pipeMat.color.setHex(0x6f8fa6); pipe.rival = true; pipeObjs.set('r' + w.id, pipe);
+      }
+    });
+  }
+  function puffAt(x, z) { puff(x, z, 0x8fd3ee); }
   function makePipe(a, b, size) {
     const len = Math.hypot(b.x - a.x, b.z - a.z), n = Math.max(2, Math.ceil(len / 0.6));
     const pts = [];
@@ -581,13 +620,13 @@
     renderer.toneMappingExposure = 0.85 + 0.15 * (1 - night);
     stars.material.opacity = night;
     groups.heat.traverse(o => { if (o.material) o.material.opacity = 0.7 - 0.4 * night; });
-    if (bloom) bloom.strength = 0.12 + 1.0 * night;
+    if (bloom) { bloom.enabled = night > 0.04; bloom.strength = 1.1 * night; bloom.threshold = 0.86; }
 
     // flares, windows, steam
     for (const [id, o] of wellObjs) {
       if (o.kind !== 'well') continue;
       const flame = o.obj.getObjectByName('flame'), glow = o.obj.getObjectByName('glow');
-      const w = s.wells.find(q => q.id === id); const on = w && w.status === 'producing';
+      const w = typeof id === 'string' ? s.rival.wells.find(q => 'r' + q.id === id) : s.wells.find(q => q.id === id); const on = w && w.status === 'producing';
       if (flame) {
         const flick = 0.85 + 0.15 * Math.sin(t * 13 + id) + 0.08 * Math.sin(t * 31 + id * 2);
         flame.visible = on; flame.scale.set(0.42 * flick, 0.85 * flick * (1 + night * 0.25), 1);
@@ -606,6 +645,7 @@
     // pipes: flow dashes move with the gas, tinted when pressure is low
     const flows = s.flows || { pipes: {} };
     for (const [id, o] of pipeObjs) {
+      if (o.rival) { o.flow.material.opacity = 0.25 * (1 - 0.55 * night); o.dash.offset.x -= dt * 0.8 * Math.max(0.3, speed || 0.3); continue; }
       const f = flows.pipes[id];
       const util = f && f.cap > 0 ? f.flow / f.cap : 0;
       o.flow.material.opacity = f && f.flow > 0.05 ? (0.25 + 0.4 * util) * (1 - 0.55 * night) : 0;
@@ -613,7 +653,9 @@
       const share = f ? f.share : 1;
       o.pipeMat.color.setHex(PAL.pipe).lerp(new T3.Color(0xd2561f), 1 - share);
       const p = s.pipes.find(q => q.id === id);
-      o.flow.material.color.setHex(p && util > 0.98 ? 0xffd0a0 : 0xbff3ff);
+      const full = p && util > 0.98;
+      o.flow.material.color.setHex(full ? 0xff9a7a : 0xbff3ff);
+      o.pipeMat.emissive.setHex(full ? 0xd8261a : 0x000000); o.pipeMat.emissiveIntensity = full ? 0.35 + 0.3 * Math.sin(t * 4) : 0;
     }
     // puffs
     for (const sp of [...groups.fx.children]) {
@@ -718,12 +760,12 @@
 
   /** The figures scene: every model side by side for the outline check. */
   function figures() {
-    const list = [['Drilling rig', drillingRig()], ['Gas well + flare', wellhead(true)], ['Dud (plugged)', plugged()],
+    const list = [['Drilling rig', drillingRig()], ['Gas well + flare', wellhead(true)], ['Dud (plugged)', plugged()], ['Rival rig (Gidgee)', drillingRig(true)], ['Rival well', wellhead(true, true)],
       ['Compressor', compressor()], ['Pipe junction', junction()], ['Town', town()], ['Fertiliser plant', fertPlant()], ['Power station', powerStation()]];
     const out = [];
     list.forEach(([name, obj], i) => {
-      const x = i < 4 ? -10 + i * 10 : -14 + (i - 4) * 14, z = i < 4 ? 32 : 46;
-      placeOnGround(obj, x, z, 0.5); obj.scale.setScalar(i >= 5 ? 1.7 : 1.35); scene.add(obj); out.push({ name, x, z });
+      const x = i < 5 ? -14 + i * 9 : -14 + (i - 5) * 13, z = i < 5 ? 32 : 46;
+      placeOnGround(obj, x, z, 0.5); obj.scale.setScalar(i >= 7 ? 1.7 : 1.35); scene.add(obj); out.push({ name, x, z });
     });
     focus(5, 40, 36);
     return out;

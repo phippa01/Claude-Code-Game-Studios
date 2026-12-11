@@ -74,6 +74,20 @@
   insult_over: { value: 0.15, min: 0, max: 1, step: 0.01 },           // an offer this far past the limit costs two patience
   ref_price_weeks: { value: 12, min: 1, max: 52, step: 1 },           // buyers judge price on this many past weeks
 
+  // ---- The rival (decision 0016: it competes but can never go bust) ----
+  rival_start_week: { value: 8, min: 0, max: 100, step: 1 },        // weeks before it starts moving
+  rival_lease_every: { value: 11, min: 2, max: 60, step: 1 },       // average weeks between lease purchases
+  rival_jump_chance: { value: 0.35, min: 0, max: 1, step: 0.05 },   // chance it grabs a rich block anywhere, not just next door
+  rival_max_blocks: { value: 9, min: 1, max: 30, step: 1 },
+  rival_drill_every: { value: 8, min: 1, max: 40, step: 1 },        // average weeks between wells
+  rival_contract_every: { value: 7, min: 1, max: 40, step: 1 },     // average weeks between contract bids
+  rival_contract_share: { value: 0.75, min: 0.1, max: 1, step: 0.05 }, // share of its spare gas it will contract
+  rival_max_share: { value: 0.5, min: 0, max: 1, step: 0.05 },      // most of any buyer's need the rival will hold
+  rival_courting_weeks: { value: 4, min: 1, max: 20, step: 1 },     // warning you get before it signs
+  rival_spare_cap: { value: 60, min: 0, max: 400, step: 5 },        // it stops drilling with this much unsold gas
+  rival_pressure: { value: 0.96, min: 0.8, max: 1, step: 0.01 },    // a buyer the rival is courting pays you this much less
+  year_report: { value: 1, min: 0, max: 1, step: 1 },               // 1 = show a report card at each year end
+
   // Buyers are data, not sliders: each one's place, size and temperament.
   buyers: [
     { id: 'town', name: 'Corella Creek Gas', role: 'Town gas utility', x: -36, z: 30, need: 30,
@@ -89,7 +103,7 @@
 
   // The basin: 6 x 6 lease blocks of 20 km. Gas pockets are hidden; surveys only hint at them.
   map: {
-    size_km: 120, blocks: 6, start_block: [1, 3],
+    size_km: 120, blocks: 6, start_block: [1, 3], rival_block: [4, 1], rival_name: 'Gidgee Energy',
     pockets: [
       { x: -27, z: 12, r: 5, rich: 0.72 }, { x: -6, z: 22, r: 7, rich: 0.9 },
       { x: 22, z: -6, r: 10, rich: 0.82 }, { x: -38, z: -30, r: 7, rich: 0.62 },

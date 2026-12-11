@@ -191,3 +191,19 @@ input[type=range] { width: 100%; accent-color: var(--accent); margin: 6px 0 0; }
 .results td { padding: 4px 0; } .results td.n { text-align: right; font-family: var(--head); font-size: 18px; }
 .results tr.total td { border-top: 1px solid var(--line); font-weight: 600; padding-top: 8px; }
 .verdict { font-family: var(--head); font-size: 20px; letter-spacing: .16em; font-weight: 700; }
+
+/* Rival, feedback and the year report */
+.bar i.rival { background: #2f8fb3; }
+.rivalcard { border-color: rgba(47,143,179,0.45); }
+.rivalcard .bars { grid-template-columns: 64px 1fr 60px; }
+.courting { margin-top: 8px; font-size: 12px; color: #8fd3ee; background: rgba(47,143,179,0.15); border: 1px solid rgba(47,143,179,0.4); border-radius: 6px; padding: 4px 8px; }
+#floats { position: fixed; inset: 0; pointer-events: none; z-index: 3; }
+.float { position: absolute; transform: translate(-50%, -100%); font-family: var(--head); font-weight: 700; font-size: 16px; text-shadow: 0 1px 3px rgba(0,0,0,0.8); animation: floatup 1.7s ease-out forwards; }
+.float.good { color: #8ff0aa; } .float.bad { color: #ff8a70; }
+@keyframes floatup { 0% { opacity: 0; transform: translate(-50%, -60%); } 15% { opacity: 1; } 100% { opacity: 0; transform: translate(-50%, -260%); } }
+.label .bubble { position: absolute; bottom: calc(100% + 8px); left: 50%; transform: translateX(-50%); width: 240px; white-space: normal; background: #f1e9db; color: #2a2119; border-radius: 10px 10px 10px 3px; padding: 7px 10px; font-size: 12.5px; line-height: 1.35; text-align: left; box-shadow: 0 6px 16px rgba(0,0,0,0.4); animation: slidein .3s; }
+.label .bubble.bad { background: #f3d6cc; } .label .bubble.good { background: #d7efd9; }
+.label .courtline { color: #8fd3ee; font-size: 11px; }
+#year { background: rgba(10,8,7,0.55); backdrop-filter: blur(3px); }
+.results .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
+.results .vs { margin-top: 14px; font-size: 13px; line-height: 1.5; background: rgba(47,143,179,0.12); border: 1px solid rgba(47,143,179,0.35); border-radius: 8px; padding: 9px 12px; }

@@ -36,7 +36,7 @@ function reset() {
 }
 function setScene(s) { scene = s; UI.showScene(s); }
 const scenes = {
-  title: { update(dt) { dayPhase = (dayPhase + dt / 40) % 1; if (pressed('Enter')) { reset(); setScene('play'); } } },
+  title: { update(dt) { if (pressed('Enter')) { reset(); setScene('play'); } } },
   figures: { update() {} },
   play: {
     update(dt) {
@@ -44,7 +44,6 @@ const scenes = {
       if (state.haggle) return; // time stops at the negotiating table
       const weeks = Sim.advance(state, dt, speed);
       if (weeks) { UI.onWeek(state, weeks); events.push({ type: 'week', week: state.week }); }
-      dayPhase = (dayPhase + dt * speed / (tune.day_night_weeks * tune.week_seconds)) % 1;
       if (state.over) { setScene(state.result.why === 'bust' ? 'over' : 'results'); }
     },
   },

@@ -89,13 +89,17 @@
       price: tune.price_start, priceHistory: [tune.price_start], cashHistory: [tune.start_cash],
       blocks: [], wells: [], nodes: [], pipes: [], compressors: [], contracts: [],
       buyers: [], shocks: [], headlines: [], log: [],
-      lastWeek: null, nextId: 1, firstGas: false, haggle: null,
+      lastWeek: null, nextId: 1, years: [], year: freshYear(), reactions: [], firstGas: false, haggle: null,
       flows: { pipes: {}, wells: {}, contract: {}, atGate: {}, total: 0, market: 0 }, pressure: {},
       best: null,
     };
     for (let id = 0; id < n * n; id++) {
-      s.blocks.push({ id, owned: id === startBlock, surveyed: id === startBlock, price: leasePrice(id) });
+      s.blocks.push({ id, owned: id === startBlock, surveyed: id === startBlock, price: leasePrice(id), rival: false });
     }
+    const [ri, rj] = map().rival_block;
+    s.blocks[rj * n + ri].rival = true;
+    s.rival = { name: map().rival_name, wells: [], contracts: [], nextLease: tune.rival_start_week + 2, nextDrill: tune.rival_start_week,
+      nextBid: tune.rival_start_week + 6, courting: {}, gas: 0, lastWeekGas: 0 };
     for (const b of CONFIG.buyers) {
       const node = addNode(s, 'delivery', b.x, b.z, b.id);
       s.buyers.push({ id: b.id, node: node.id, trust: b.trust, open: !!b.openAtStart, cooldown: 0,
@@ -109,6 +113,7 @@
     return s;
   }
 
+  function freshYear() { return { contract: 0, market: 0, shortfall: 0, opex: 0, interest: 0, net: 0, gas: 0, shortWeeks: 0, wellsDrilled: 0, duds: 0, contracts: 0, spent: 0 }; }
   function addNode(s, kind, x, z, ref) {
     const node = { id: s.nextId++, kind, x, z, ref: ref ?? null };
     s.nodes.push(node);
@@ -116,6 +121,12 @@
   }
   const nodeById = (s, id) => s.nodes.find(n => n.id === id);
   const buyerCfg = id => CONFIG.buyers.find(b => b.id === id);
+  /** A buyer speaks: shown in the log and as a speech bubble over its plant on the map. */
+  function react(s, buyerId, text, tone) {
+    note(s, buyerCfg(buyerId).name + ': "' + text + '"', tone);
+    s.reactions.push({ buyer: buyerId, text, tone, week: s.week, id: s.nextId++ });
+    if (s.reactions.length > 20) s.reactions.shift();
+  }
   function note(s, text, tone) { s.log.push({ week: s.week, text, tone: tone || 'info' }); if (s.log.length > 60) s.log.shift(); }
   function money(v) {
     const a = Math.abs(v), sign = v < 0 ? '-' : '';
@@ -180,6 +191,7 @@
     const b = s.blocks[blockId];
     if (!b) return { ok: false, reason: 'Outside the basin.' };
     if (b.owned) return { ok: false, reason: 'You already own this lease block.' };
+    if (b.rival) return { ok: false, reason: map().rival_name + ' owns this lease block.' };
     const r = spend(s, b.price, 'this lease block'); if (!r.ok) return r;
     b.owned = true;
     note(s, 'Bought a lease block for ' + money(b.price) + '.');
@@ -197,7 +209,7 @@
   function canDrillAt(s, x, z) {
     const id = blockOf(x, z);
     if (id === null) return { ok: false, reason: 'Outside the basin.' };
-    if (!s.blocks[id].owned) return { ok: false, reason: 'You need to own this lease block to drill here.' };
+    if (!s.blocks[id].owned) return { ok: false, reason: s.blocks[id].rival ? map().rival_name + ' owns this lease block.' : 'You need to own this lease block to drill here.' };
     for (const w of s.wells) if (Math.hypot(w.x - x, w.z - z) < tune.well_spacing_km) return { ok: false, reason: 'Too close to another well.' };
     for (const n of s.nodes) if (n.kind !== 'junction' && n.kind !== 'well' && Math.hypot(n.x - x, n.z - z) < 2) return { ok: false, reason: 'Too close to a building.' };
     return { ok: true, block: id };
@@ -209,7 +221,7 @@
     const well = { id: node.id, node: node.id, x, z, status: 'drilling', weeksLeft: tune.drill_weeks,
       initialRate: 0, cum: 0, rate: 0, firstGasWeek: null };
     node.ref = well.id;
-    s.wells.push(well);
+    s.wells.push(well); s.year.wellsDrilled++; s.year.spent += tune.drill_cost;
     note(s, 'Rig moving in. Drilling takes ' + tune.drill_weeks + ' weeks.');
     return { ok: true, well };
   }
@@ -237,7 +249,7 @@
         note(s, 'Word is out that you are a producer. The fertiliser plant and the power station will now talk contracts.', 'good');
       }
     } else {
-      w.status = 'dud';
+      w.status = 'dud'; s.year.duds++;
       note(s, 'Dud. The well found no gas worth producing; the ' + money(tune.drill_cost) + ' is lost.', 'bad');
     }
   }
@@ -414,8 +426,9 @@
   // ---- Contracts and haggling ----
   const activeContracts = s => s.contracts.filter(c => c.start <= s.week && c.end > s.week);
   function contracted(s, buyerId) { // weekly volume tied up with this buyer, now or signed for later
-    return s.contracts.filter(c => c.buyer === buyerId && c.end > s.week).reduce((a, c) => a + c.volume, 0);
+    return [...s.contracts, ...s.rival.contracts].filter(c => c.buyer === buyerId && c.end > s.week).reduce((a, c) => a + c.volume, 0);
   }
+  function rivalContracted(s, buyerId) { return s.rival.contracts.filter(c => c.buyer === buyerId && c.end > s.week).reduce((a, c) => a + c.volume, 0); }
   function monthsLeft(s) { return Math.floor((tune.run_weeks - s.week - 1) / WEEKS_PER_MONTH); }
   /** The buyer's hidden walk-away price for these terms. */
   function walkAway(s, buyerId, volume, months) {
@@ -424,7 +437,8 @@
     const lf = cfg.lengthSlope > 0 ? 1 + cfg.lengthSlope * (months - 12) / 6 : 1 + cfg.lengthSlope * Math.abs(months - cfg.prefMonths) / 6;
     const volF = 1 - 0.08 * (volume / cfg.need);
     const trustF = 0.82 + 0.18 * (b.trust / 100);
-    return refPrice(s) * cfg.premium * lf * volF * trustF;
+    const rivalF = (s.rival.courting[buyerId] || 0) > s.week ? tune.rival_pressure : 1; // they have another offer on the table
+    return refPrice(s) * cfg.premium * lf * volF * trustF * rivalF;
   }
   function canHaggle(s, buyerId) {
     const b = s.buyers.find(x => x.id === buyerId);
@@ -502,8 +516,9 @@
     const start = s.week + 1;
     const c = { id: s.nextId++, buyer: h.buyer, price: Math.round(price * 100) / 100, volume: h.volume, months: h.months,
       start, end: Math.min(tune.run_weeks, start + weeks), delivered: 0, short: 0 };
-    s.contracts.push(c);
+    s.contracts.push(c); s.year.contracts++;
     h.done = true; h.signed = c; h.said = line;
+    react(s, h.buyer, ['Pleasure doing business. We\'ll expect the first gas next week.', 'Good. Don\'t leave us short.', 'Signed. Our engineers are already counting on it.'][Math.floor(rng(s) * 3)], 'good');
     note(s, 'Signed with ' + buyerCfg(h.buyer).name + ': ' + c.volume + ' TJ/week at ' + priceText(c.price) + ' for ' + c.months + ' months.', 'good');
     return { ok: true, contract: c };
   }
@@ -557,8 +572,17 @@
       const b = s.buyers.find(x => x.id === c.buyer);
       if (short > 0.05) {
         b.trust = Math.max(0, b.trust - tune.trust_shortfall_loss * (0.5 + short / c.volume));
-        b.shortWeeks++;
-      } else b.trust = Math.min(100, b.trust + tune.trust_weekly_gain);
+        b.shortWeeks++; s.year.shortWeeks++;
+        if (!b.lastComplaint || s.week - b.lastComplaint > 3) {
+          b.lastComplaint = s.week;
+          const lines = short / c.volume > 0.6 ? ['You promised gas and sent almost none. We are looking at other suppliers.', 'Our gate is nearly empty. This is not what we signed.']
+            : ['We were ' + Math.round(short) + ' TJ short this week. Don\'t make a habit of it.', 'Short again. We\'re paying the market price for your gap, and so are you.'];
+          react(s, c.buyer, lines[Math.floor(rng(s) * lines.length)], 'bad');
+        }
+      } else {
+        b.trust = Math.min(100, b.trust + tune.trust_weekly_gain);
+        if (c.end === s.week + 1) { b.trust = Math.min(100, b.trust + 5); react(s, c.buyer, 'Contract delivered in full. Thank you, we would sign with you again.', 'good'); }
+      }
     }
     ledger.market = f.market * s.price * 1000;
     for (const w of s.wells) {
@@ -570,6 +594,7 @@
     ledger.net = ledger.contract + ledger.market - ledger.shortfall - ledger.opex - ledger.interest;
     s.cash += ledger.net;
     s.lastWeek = ledger;
+    for (const k of ['contract', 'market', 'shortfall', 'opex', 'interest', 'net', 'gas']) s.year[k] += ledger[k];
     if (ledger.shortfall > 0) note(s, 'Shortfall: you paid ' + money(ledger.shortfall) + ' for contract gas you could not deliver.', 'bad');
 
     // Drilling, buyers, the price, the clock.
@@ -577,6 +602,14 @@
     for (const b of s.buyers) if (b.cooldown > 0) b.cooldown--;
     for (const c of s.contracts) if (c.end === s.week + 1) note(s, 'Contract with ' + buyerCfg(c.buyer).name + ' ends this week.', 'info');
     s.week++;
+    rivalTurn(s);
+    if (s.week % 52 === 0) {
+      s.years.push({ ...s.year, number: s.week / 52, cashEnd: s.cash, debtEnd: debt(s), value: companyValue(s).total,
+        rivalGas: s.rival.lastWeekGas, rivalBlocks: s.blocks.filter(b => b.rival).length, rivalWells: s.rival.wells.filter(w => w.status === 'producing').length,
+        rivalContracted: s.rival.contracts.filter(c => c.end > s.week).reduce((a, c) => a + c.volume, 0),
+        youContracted: s.contracts.filter(c => c.end > s.week).reduce((a, c) => a + c.volume, 0) });
+      s.year = freshYear();
+    }
     movePrice(s);
     s.priceHistory.push(s.price); s.cashHistory.push(s.cash);
     for (const h of s.headlines) if (!h.shown && h.week <= s.week) { h.shown = true; h.shownWeek = s.week; }
@@ -588,6 +621,81 @@
     if (s.week >= tune.run_weeks) return endRun(s, 'end');
     route(s);
   }
+  // ---- The rival: Gidgee Energy. No cash to run out of (decision 0016); it moves on a schedule ----
+  function rivalTurn(s) {
+    const R = s.rival, n = map().blocks;
+    if (s.week < tune.rival_start_week) return;
+    const jitter = base => Math.max(1, Math.round(base * (0.6 + 0.8 * rng(s))));
+    // wells drilled, decline and production
+    let gas = 0;
+    for (const w of R.wells) {
+      if (w.status === 'drilling' && --w.weeksLeft <= 0) {
+        if (rng(s) < trueChance(w.x, w.z)) {
+          const k = gasStrength(w.x, w.z) * (0.75 + 0.5 * rng(s));
+          w.initialRate = Math.round(clamp(tune.well_rate_min + (tune.well_rate_max - tune.well_rate_min) * k, tune.well_rate_min, tune.well_rate_max * 1.15));
+          w.status = 'producing';
+        } else w.status = 'dud';
+      }
+      if (w.status === 'producing') { const r = wellPotential(w); w.rate = r; w.cum += r; gas += r; }
+    }
+    R.lastWeekGas = gas;
+    // lease race
+    const mine = s.blocks.filter(b => b.rival);
+    if (s.week >= R.nextLease && mine.length < tune.rival_max_blocks) {
+      R.nextLease = s.week + jitter(tune.rival_lease_every);
+      const free = s.blocks.filter(b => !b.owned && !b.rival);
+      const near = b => mine.some(o => Math.abs(o.id % n - b.id % n) + Math.abs(Math.floor(o.id / n) - Math.floor(b.id / n)) === 1);
+      const pool = rng(s) < tune.rival_jump_chance ? free : free.filter(near);
+      const scored = pool.map(b => ({ b, v: b.price * (0.8 + 0.4 * rng(s)) })).sort((a, b) => b.v - a.v);
+      if (scored.length) {
+        const b = scored[0].b; b.rival = true;
+        note(s, R.name + ' bought a lease block' + (near(b) ? '' : ' across the basin') + '. That land is gone.', 'warn');
+      }
+    }
+    // drilling: best surveyed-looking spot on its land
+    const unsold = gas - R.contracts.filter(c => c.end > s.week).reduce((a, c) => a + c.volume, 0);
+    if (s.week >= R.nextDrill && unsold < tune.rival_spare_cap) {
+      R.nextDrill = s.week + jitter(tune.rival_drill_every);
+      let best = null;
+      for (const b of s.blocks.filter(x => x.rival)) {
+        const bb = blockBounds(b.id);
+        for (let k = 0; k < 14; k++) {
+          const x = bb.x0 + 1.5 + rng(s) * (bb.x1 - bb.x0 - 3), z = bb.z0 + 1.5 + rng(s) * (bb.z1 - bb.z0 - 3);
+          if (R.wells.some(w => Math.hypot(w.x - x, w.z - z) < tune.well_spacing_km * 1.4)) continue;
+          if (CONFIG.buyers.some(c => Math.hypot(c.x - x, c.z - z) < 6)) continue;
+          const c = surveyChance(x, z); if (!best || c > best.c) best = { x, z, c };
+        }
+      }
+      if (best && best.c > 0.25) {
+        const nearest = CONFIG.buyers.slice().sort((a, b) => Math.hypot(a.x - best.x, a.z - best.z) - Math.hypot(b.x - best.x, b.z - best.z))[0];
+        R.wells.push({ id: s.nextId++, x: best.x, z: best.z, status: 'drilling', weeksLeft: tune.drill_weeks, initialRate: 0, cum: 0, rate: 0, to: nearest.id });
+      }
+    }
+    // contract bids: it courts a buyer for a few weeks (squeezing your price there), then signs
+    const promised = R.contracts.filter(c => c.end > s.week).reduce((a, c) => a + c.volume, 0);
+    const spare = gas - promised;
+    const room = c => Math.min(c.need - contracted(s, c.id), c.need * tune.rival_max_share - rivalContracted(s, c.id));
+    const courted = CONFIG.buyers.find(c => (R.courting[c.id] || 0) > 0);
+    if (courted && s.week >= R.courting[courted.id]) {
+      R.courting[courted.id] = 0;
+      const vol = Math.min(room(courted), Math.floor(spare * tune.rival_contract_share / 5) * 5);
+      if (vol >= 5 && monthsLeft(s) >= 6) {
+        const months = clamp(courted.prefMonths, 6, Math.min(24, monthsLeft(s)));
+        const start = s.week + 1;
+        R.contracts.push({ buyer: courted.id, volume: vol, price: Math.round(walkAway(s, courted.id, vol, months) * 0.93 * 100) / 100, start, end: Math.min(tune.run_weeks, start + Math.round(months * WEEKS_PER_MONTH)) });
+        note(s, R.name + ' signed ' + vol + ' TJ/week with ' + courted.name + ' for ' + months + ' months.', 'bad');
+      } else note(s, R.name + ' lost interest in ' + courted.name + ' for now.', 'info');
+      R.nextBid = s.week + jitter(tune.rival_contract_every);
+    } else if (!courted && s.week >= R.nextBid && spare >= 5 && monthsLeft(s) >= 6) {
+      const open = CONFIG.buyers.filter(c => room(c) >= 5);
+      if (open.length) {
+        const c = open[Math.floor(rng(s) * open.length)];
+        R.courting[c.id] = s.week + tune.rival_courting_weeks;
+        note(s, R.name + ' is courting ' + c.name + ' and will sign in ' + tune.rival_courting_weeks + ' weeks. Their price for you is tighter meanwhile; sign first to beat them.', 'warn');
+      } else R.nextBid = s.week + jitter(tune.rival_contract_every);
+    }
+  }
+
   function endRun(s, why) {
     s.over = true;
     const v = companyValue(s);
@@ -607,7 +715,7 @@
     createGame, advance, weekly, route,
     buyLease, survey, drill, canDrillAt, setShutIn, buildPipe, buildCompressor, removePipe, pipeCost,
     startHaggle, setHaggleTerms, offer, acceptCounter, closeHaggle, haggleCounter, canHaggle, walkAway,
-    repay, takeLoan2, companyValue, debt, contracted, activeContracts, monthsLeft, refPrice, wellPotential,
+    repay, takeLoan2, companyValue, debt, contracted, rivalContracted, activeContracts, monthsLeft, refPrice, wellPotential,
     blockOf, blockBounds, surveyChance, trueChance, gasStrength, money, priceText, nodeById, buyerCfg, capacity,
     WEEKS_PER_MONTH,
   };

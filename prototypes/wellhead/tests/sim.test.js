@@ -99,6 +99,36 @@ test('four weeks below zero busts the run', () => {
   assert.ok(s.over); assert.equal(s.result.why, 'bust');
 });
 
+test('the rival buys land you can no longer lease, and drills it', () => {
+  const s = Sim.createGame(8);
+  for (let i = 0; i < 80; i++) Sim.weekly(s);
+  const theirs = s.blocks.filter(b => b.rival);
+  assert.ok(theirs.length >= 3, 'rival has grown');
+  assert.ok(!theirs.some(b => b.owned), 'never your block');
+  assert.equal(Sim.buyLease(s, theirs[0].id).ok, false);
+  assert.ok(s.rival.wells.length > 0);
+});
+
+test('the rival warns before it signs, and its contracts use up buyer need', () => {
+  const s = Sim.createGame(9);
+  let warned = false, signed = null;
+  for (let i = 0; i < 160 && !signed; i++) {
+    Sim.weekly(s);
+    if (Object.values(s.rival.courting).some(w => w > s.week)) warned = true;
+    signed = s.rival.contracts[0];
+  }
+  assert.ok(warned && signed, 'courted, then signed');
+  assert.ok(Sim.contracted(s, signed.buyer) >= signed.volume);
+  assert.ok(Sim.rivalContracted(s, signed.buyer) <= Sim.buyerCfg(signed.buyer).need * T('rival_max_share'));
+});
+
+test('a year-end report is recorded each game year', () => {
+  const s = Sim.createGame(10);
+  for (let i = 0; i < 104; i++) Sim.weekly(s);
+  assert.equal(s.years.length, 2);
+  assert.ok('net' in s.years[0] && 'rivalGas' in s.years[0]);
+});
+
 test('balance: a careful player usually passes and beats an idle one; a reckless one often goes bust', () => {
   const runs = { careful: [], reckless: [], idle: [] };
   for (let seed = 1; seed <= 20; seed++) for (const k of Object.keys(runs)) runs[k].push(play(seed, k));

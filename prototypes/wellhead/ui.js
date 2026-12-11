@@ -10,6 +10,7 @@
   const $ = id => document.getElementById(id);
   const M = v => Sim.money(v);
   const P = v => '$' + v.toFixed(2);
+  const plural = (n, w) => n + ' ' + w + (n === 1 ? '' : 's');
   const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   let S = null, hooks = null;
   const ui = { heat: false, tool: 'inspect', pipeFrom: null, hover: null, selected: null, tab: 'buyers', lastLog: 0, lastHeadline: null, lastSpeed: 1, goalsMin: false };
@@ -68,7 +69,7 @@
   const isPlaying = () => S && !S.over && (window.game.scene === 'play' || window.game.scene === 'pause');
   function newRun(s) {
     S = s; ui.tool = 'inspect'; ui.pipeFrom = null; ui.selected = null; ui.lastLog = 0; ui.lastHeadline = null; ui.tab = 'buyers';
-    $('haggle').classList.add('hidden'); $('results').classList.add('hidden');
+    $('haggle').classList.add('hidden'); $('results').classList.add('hidden'); $('year').classList.add('hidden'); ui.yearsShown = 0; ui.lastReaction = 0; ui.bubbles = {};
     refresh(s); setTool('inspect', true); speedChanged(1);
   }
   function showScene(sc) {
@@ -130,6 +131,7 @@
       case 'lease':
         ok = blk && !blk.owned && S.cash >= blk.price;
         World.preview({ kind: 'block', block: p.block, ok });
+        if (blk && blk.rival) { ok = false; World.preview({ kind: 'block', block: p.block, ok }); html = `<b>${esc(S.rival.name)}'s lease block</b><br><span class="muted">Your rival got here first</span>`; break; }
         html = !blk ? 'Outside the basin' : blk.owned ? '<b>Your lease block</b>' : `<b>Lease block</b><br>Price ${M(blk.price)}${S.cash < blk.price ? '<br><span class="bad">Not enough cash</span>' : '<br><span class="muted">Click to buy</span>'}`;
         break;
       case 'survey':
@@ -232,7 +234,9 @@
       if (!pt.visible) { el.style.display = 'none'; continue; }
       el.style.display = ''; el.style.left = pt.x + 'px'; el.style.top = pt.y + 'px';
       const got = (s.flows.atGate || {})[b.id] || 0, conn = connected(s, b.node);
-      const html = `<b>${esc(cfg.name)}</b><span class="dot" style="background:${conn ? 'var(--good)' : 'var(--muted)'}"></span>${conn ? Math.round(got) + ' TJ/week arriving' : 'Not connected'}`;
+      const bub = ui.bubbles && ui.bubbles[b.id] && ui.bubbles[b.id].until > performance.now() ? ui.bubbles[b.id] : null;
+      const court = (s.rival.courting[b.id] || 0) > s.week;
+      const html = (bub ? `<div class="bubble ${bub.tone}">${esc(bub.text)}</div>` : '') + `<b>${esc(cfg.name)}</b><span class="dot" style="background:${conn ? 'var(--good)' : 'var(--muted)'}"></span>${conn ? Math.round(got) + ' TJ/week arriving' : 'Not connected'}` + (court ? `<div class="courtline">${esc(s.rival.name)} courting</div>` : '');
       if (el._h !== html) { el.innerHTML = html; el._h = html; }
     }
   }
@@ -263,7 +267,44 @@
       clearTimeout(el._t); el._t = setTimeout(() => el.classList.remove('show'), 1600);
       if (lw.gas > 0) Audio2.play(lw.net >= 0 ? 'cash' : 'loss');
     }
+    floatEarnings(s);
+    showReactions(s);
+    if (s.years.length > (ui.yearsShown || 0)) { ui.yearsShown = s.years.length; if (tune.year_report && !s.over) yearReport(s, s.years[s.years.length - 1]); }
     refresh(s);
+  }
+  /** Each producing well shows what it earned this week, floating up from the wellhead. */
+  function floatEarnings(s) {
+    if (document.hidden) return;
+    const box = $('floats'); let k = 0;
+    for (const w of s.wells) {
+      if (w.status !== 'producing' || k > 14) continue;
+      const f = s.flows.wells[w.id]; const net = (f ? f.flow : 0) * s.price * 1000 - tune.well_opex;
+      const pt = World.project(w.x, World.heightAt(w.x, w.z) + 4.2, w.z); if (!pt.visible) continue;
+      const el = document.createElement('div'); el.className = 'float ' + (net >= 0 ? 'good' : 'bad');
+      el.textContent = (net >= 0 ? '+' : '') + M(net); el.style.left = pt.x + 'px'; el.style.top = pt.y + 'px';
+      box.appendChild(el); setTimeout(() => el.remove(), 1700); k++;
+    }
+  }
+  /** A buyer's latest words, in a bubble over its plant for a few seconds. */
+  function showReactions(s) {
+    for (const r of s.reactions) {
+      if (r.id <= (ui.lastReaction || 0)) continue;
+      ui.lastReaction = r.id; ui.bubbles = ui.bubbles || {}; ui.bubbles[r.buyer] = { text: r.text, tone: r.tone, until: performance.now() + 7000 };
+      Audio2.play(r.tone === 'good' ? 'deal' : 'counter');
+    }
+  }
+  function yearReport(s, y) {
+    hooks.setSpeed(0);
+    const row = (k, v, cls) => `<tr><td>${k}</td><td class="n ${cls || ''}">${v}</td></tr>`;
+    const grade = y.net > 15e6 ? ['Strong year', 'good'] : y.net > 4e6 ? ['Solid year', 'good'] : y.net > 0 ? ['Thin year', 'warn'] : ['Losing year', 'bad'];
+    $('yearBox').innerHTML = `<div class="pad"><span class="verdict ${grade[1]}">${grade[0].toUpperCase()}</span><div class="k" style="margin-top:12px">Year ${y.number} report card</div>
+      <div class="value-big ${y.net >= 0 ? '' : 'bad'}" style="font-size:52px">${y.net >= 0 ? '+' : ''}${M(y.net)}</div><div class="muted">profit this year</div>
+      <div class="cols"><table>${row('Contract sales', M(y.contract), 'good')}${row('Market sales', M(y.market), 'good')}${row('Shortfall paid', '-' + M(y.shortfall), 'bad')}${row('Running costs', '-' + M(y.opex), 'bad')}${row('Interest', '-' + M(y.interest), 'bad')}</table>
+      <table>${row('Gas sold', Math.round(y.gas).toLocaleString() + ' TJ')}${row('Wells drilled', y.wellsDrilled + (y.duds ? ' (' + y.duds + ' duds)' : ''))}${row('Contracts signed', y.contracts)}${row('Short weeks', y.shortWeeks, y.shortWeeks ? 'bad' : '')}${row('Company value', M(y.value))}</table></div>
+      <div class="vs"><b>${esc(s.rival.name)}</b>: ${plural(y.rivalBlocks, 'block')}, ${y.rivalWells} producing wells, ${Math.round(y.rivalGas)} TJ/week, ${Math.round(y.rivalContracted)} TJ/week under contract. <b>You</b>: ${plural(s.blocks.filter(b => b.owned).length, 'block')}, ${Math.round(y.youContracted)} TJ/week under contract.</div>
+      <p class="muted" style="font-size:13px">${y.number < 5 ? `${5 - y.number} year${5 - y.number > 1 ? 's' : ''} left. Loan still owed: ${M(y.debtEnd)}.` : ''}</p></div>
+      <div class="dfoot"><span class="spacer"></span><button class="btn primary big" data-act="closeYear">Next year</button></div>`;
+    $('year').classList.remove('hidden'); Audio2.play(y.net >= 0 ? 'pass' : 'loss');
   }
   function refresh(s) {
     if (!s) return; S = s;
@@ -307,20 +348,29 @@
   }
 
   function renderBuyers(s) {
-    const html = s.buyers.map(b => {
-      const cfg = Sim.buyerCfg(b.id), con = Sim.contracted(s, b.id), conn = connected(s, b.node);
+    const R = s.rival, rWells = R.wells.filter(w => w.status === 'producing').length, rDrill = R.wells.filter(w => w.status === 'drilling').length;
+    const rivalCard = `<div class="card buyer rivalcard"><div class="top"><div class="badge" style="background:#2f8fb3"><svg viewBox="0 0 24 24"><path d="M12 3L6 21M12 3l6 18M8.5 14h7M7.5 18h9M10 9h4" fill="none" stroke="#fff" stroke-width="1.8"/></svg></div><div><div class="name">${esc(R.name)}</div><div class="role">Your rival producer</div></div><span class="status cool">Rival</span></div>
+      <div class="bars"><span class="muted">Land</span><span>${plural(s.blocks.filter(b => b.rival).length, 'block')}</span><span class="r">you ${s.blocks.filter(b => b.owned).length}</span>
+      <span class="muted">Wells</span><span>${rWells} producing${rDrill ? ', ' + rDrill + ' drilling' : ''}</span><span class="r">you ${s.wells.filter(w => w.status === 'producing').length}</span>
+      <span class="muted">Gas</span><span>${Math.round(R.lastWeekGas)} TJ/week</span><span class="r">you ${Math.round(s.flows.total || 0)}</span>
+      <span class="muted">Contracts</span><span>${Math.round(R.contracts.filter(c => c.end > s.week).reduce((a, c) => a + c.volume, 0))} TJ/week</span><span class="r">you ${Math.round(s.contracts.filter(c => c.end > s.week).reduce((a, c) => a + c.volume, 0))}</span></div></div>`;
+    const html = rivalCard + s.buyers.map(b => {
+      const cfg = Sim.buyerCfg(b.id), con = Sim.contracted(s, b.id), rc = Sim.rivalContracted(s, b.id), conn = connected(s, b.node);
+      const court = (s.rival.courting[b.id] || 0) > s.week ? s.rival.courting[b.id] - s.week : 0;
       const status = b.cooldown > 0 ? `<span class="status cool">Walked away · ${b.cooldown} wk</span>` : b.open ? '<span class="status open">Open to talks</span>' : '<span class="status closed">Not talking yet</span>';
       const mine = s.contracts.filter(c => c.buyer === b.id && c.end > s.week);
       const can = Sim.canHaggle(s, b.id);
       return `<div class="card buyer">
         <div class="top">${badge(b.id)}<div><div class="name">${esc(cfg.name)}</div><div class="role">${esc(cfg.role)}</div></div>${status}</div>
         <div class="bars">
-          <span class="muted">Need</span><div class="bar"><i class="need" style="width:${Math.min(100, con / cfg.need * 100)}%"></i></div><span class="r">${Math.round(con)} / ${cfg.need} TJ</span>
+          <span class="muted">Need</span><div class="bar"><i class="need" style="width:${Math.min(100, (con - rc) / cfg.need * 100)}%"></i><i class="rival" style="left:${Math.min(100, (con - rc) / cfg.need * 100)}%;width:${Math.min(100, rc / cfg.need * 100)}%"></i></div><span class="r">${Math.round(con)} / ${cfg.need} TJ</span>
           <span class="muted">Trust</span><div class="bar"><i class="trust" style="width:${b.trust}%"></i></div><span class="r">${Math.round(b.trust)} / 100</span>
         </div>
         <div class="row"><span class="conn ${conn ? 'good' : 'muted'}">${conn ? 'Your gas reaches them' : 'No pipe to their gate yet'}</span>
           <button class="btn small ${can.ok ? 'primary' : ''}" data-act="haggle" data-buyer="${b.id}" ${can.ok ? '' : `title="${esc(can.reason)}"`}>Haggle</button></div>
         ${mine.length ? `<div class="contracts">${mine.map(c => `<div><span>${c.volume} TJ/wk at ${P(c.price)}</span><span class="${c.short > 0 ? 'warn' : 'muted'}">${c.start > s.week ? 'starts next week' : (c.end - s.week) + ' wk left'}</span></div>`).join('')}</div>` : ''}
+        ${court ? `<div class="courting">${esc(s.rival.name)} is courting them: signs in ${court} week${court > 1 ? 's' : ''}</div>` : ''}
+        ${rc ? `<div class="muted" style="font-size:12px;margin-top:4px">${esc(s.rival.name)} supplies ${Math.round(rc)} TJ/week here</div>` : ''}
         ${!b.open ? `<div class="muted" style="font-size:12px;margin-top:6px">${esc(cfg.blurb)}</div>` : ''}
       </div>`;
     }).join('') + `<div class="muted" style="font-size:12px;padding:0 4px">Gas not under contract sells automatically at the market price at any gate your pipes reach. Contracts are filled first; any shortfall is paid at the market price.</div>`;
@@ -382,7 +432,7 @@
       ['Pick the Drill tool (key 4) and drill where the heat map in your yellow lease block glows hottest.', s.wells.length > 0],
       ['Lay a pipe from the well to the Corella Creek gate station, the town to the north-west (Pipe tool, key 5).', connected(s, town.node)],
       ['Haggle a contract with the town gas utility (Buyers panel, Haggle).', s.contracts.length > 0],
-      ['Grow: lease and survey more blocks, and pipe gas to the fertiliser plant and the power station.', s.contracts.some(c => c.buyer !== 'town')],
+      ['Grow before Gidgee Energy (blue) takes the land and the buyers: lease, survey, and pipe gas to the fertiliser plant and the power station.', s.contracts.some(c => c.buyer !== 'town')],
       ['Pass mark: repay the bank loan before the end of Year 5. Your score is company value.', Sim.debt(s) <= 0],
     ];
     const firstOpen = goals.findIndex(g => !g[1]);
@@ -452,6 +502,7 @@
       case 'leave': closeHaggle(); break;
       case 'nudge': { const el = $('hgPrice'); el.value = (Number(el.value) + Number(d.by)).toFixed(2); updateHaggle(); break; }
       case 'again': hooks.restart(); break;
+      case 'closeYear': $('year').classList.add('hidden'); hooks.setSpeed(ui.lastSpeed || 1); break;
     }
   }
 
@@ -480,6 +531,7 @@
             <span>Your gas reaching their gate</span><span class="${connected(S, S.buyers.find(b => b.id === h.buyer).node) ? 'good' : 'bad'}">${connected(S, S.buyers.find(b => b.id === h.buyer).node) ? 'Connected' : 'Not connected yet'}</span>
             <span>Gas you produce now</span><span>${Math.round(S.flows.total || 0)} TJ/week</span>
             <span>Already promised (all buyers)</span><span>${Math.round(S.contracts.filter(c => c.end > S.week).reduce((a, c) => a + c.volume, 0))} TJ/week</span>
+            ${(S.rival.courting[h.buyer] || 0) > S.week ? `<span class="warn">${esc(S.rival.name)} is courting them</span><span class="warn">signs in ${S.rival.courting[h.buyer] - S.week} wk</span>` : ''}
             <span>Their trust in you</span><span>${Math.round(S.buyers.find(b => b.id === h.buyer).trust)} / 100</span>
           </div>
         </div>
